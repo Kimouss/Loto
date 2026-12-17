@@ -16,13 +16,35 @@
                 <td>{{ draw.nbDraw }}</td>
             </tr>
             <tr>
+                <th>Country</th>
+                <td>{{ draw.country.label }}</td>
+            </tr>
+            <tr>
+                <th>Game</th>
+                <td>{{ draw.game }}</td>
+            </tr>
+            <tr>
                 <th>Day</th>
                 <td>{{ draw.day }}</td>
             </tr>
             <tr>
                 <th>Date</th>
-                <td>{{ draw.date ? draw.date|date('Y-m-d') : '' }}</td>
+                <td>{{ draw.period }}</td>
             </tr>
+            <tr>
+                <th>Slot</th>
+                <td>{{ draw.slot }}</td>
+            </tr>
+            <tr>
+                <th>Balls</th>
+                <td>{{ (draw.balls ?? [])|join(' - ') }}</td>
+            </tr>
+            {% for name, value in draw.extras ?? {} %}
+                <tr>
+                    <th>{{ name }}</th>
+                    <td>{{ value is iterable ? value|join(' - ') : value }}</td>
+                </tr>
+            {% endfor %}
             <tr>
                 <th>Ball1</th>
                 <td>{{ draw.ball1 }}</td>
@@ -122,6 +144,14 @@
             <tr>
                 <th>AmountRank9</th>
                 <td>{{ draw.amountRank9 }}</td>
+            </tr>
+            <tr>
+                <th>NbWinRank10</th>
+                <td>{{ draw.nbWinRank10 }}</td>
+            </tr>
+            <tr>
+                <th>AmountRank10</th>
+                <td>{{ draw.amountRank10 }}</td>
             </tr>
         </tbody>
     </table>

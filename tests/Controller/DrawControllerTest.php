@@ -1,8 +1,10 @@
 <?php
 
-namespace App\Test\Controller;
+namespace App\Tests\Controller;
 
 use App\Entity\Draw;
+use App\Enum\Country;
+use App\Manager\ForecastManager;
 use App\Repository\DrawRepository;
 use Symfony\Bundle\FrameworkBundle\KernelBrowser;
 use Symfony\Bundle\FrameworkBundle\Test\WebTestCase;
@@ -16,258 +18,240 @@ class DrawControllerTest extends WebTestCase
     protected function setUp(): void
     {
         $this->client = static::createClient();
-        $this->repository = static::getContainer()->get('doctrine')->getRepository(Draw::class);
+        $this->repository = static::getContainer()->get(DrawRepository::class);
 
-        foreach ($this->repository->findAll() as $object) {
-            $this->repository->remove($object, true);
+        foreach ($this->repository->findAll() as $draw) {
+            $this->repository->remove($draw, true);
         }
     }
 
     public function testIndex(): void
     {
-        $crawler = $this->client->request('GET', $this->path);
+        $this->client->request('GET', $this->path);
 
-        self::assertResponseStatusCodeSame(200);
+        self::assertResponseIsSuccessful();
         self::assertPageTitleContains('Draw index');
+    }
 
-        // Use the $crawler to perform additional assertions e.g.
-        // self::assertSame('Some text on the page', $crawler->filter('.p')->first());
+    public function testIndexShowsOnlyTheRequestedGame(): void
+    {
+        $this->createDraw('draw-keno', 'keno');
+        $this->createDraw('draw-loto', 'loto');
+
+        $this->client->request('GET', $this->path.'?game=keno');
+
+        self::assertResponseIsSuccessful();
+        self::assertSelectorTextContains('body', 'draw-keno');
+        self::assertSelectorTextNotContains('body', 'draw-loto');
+    }
+
+    public function testDashboardShowsStatisticsOfTheRequestedGame(): void
+    {
+        $this->createDraw('draw-keno', 'keno');
+
+        $this->client->request('GET', '/?game=keno');
+        self::assertResponseIsSuccessful();
+        self::assertSelectorTextNotContains('#collapseTwo', 'no records found');
+
+        $this->client->request('GET', '/?game=loto');
+        self::assertSelectorTextContains('#collapseTwo', 'no records found');
+    }
+
+    #[\PHPUnit\Framework\Attributes\DataProvider('unknownSelections')]
+    public function testUnknownSelectionIsNotFound(string $url): void
+    {
+        $this->client->request('GET', $url);
+
+        self::assertResponseStatusCodeSame(404);
+    }
+
+    public static function unknownSelections(): iterable
+    {
+        yield 'game' => ['/?game=inconnu'];
+        yield 'country' => ['/?country=inconnu'];
+        yield 'game of another country' => ['/draw/?country=belgique&game=loto'];
+    }
+
+    public function testCountriesSharingAGameNameAreKeptApart(): void
+    {
+        $this->createDraw('draw-france', 'keno');
+        $this->createDraw('draw-belgique', 'keno', Country::Belgium);
+        $this->createDraw('draw-pick3', 'pick3', Country::Belgium);
+
+        $this->client->request('GET', $this->path.'?country=belgique&game=keno');
+        self::assertResponseIsSuccessful();
+        self::assertSelectorTextContains('table', 'draw-belgique');
+        self::assertSelectorTextNotContains('table', 'draw-france');
+        self::assertSelectorTextNotContains('table', 'draw-pick3');
+
+        $this->client->request('GET', $this->path.'?country=belgique');
+        self::assertSelectorTextContains('table', 'draw-pick3');
+        self::assertSelectorTextNotContains('table', 'draw-france');
+
+        $this->client->request('GET', '/?country=belgique&game=pick3');
+        self::assertResponseIsSuccessful();
+        self::assertSelectorTextContains('.nav-pills .nav-link.active', 'Belgique');
+        self::assertSelectorTextNotContains('#collapseTwo', 'no records found');
+    }
+
+    public function testDashboardEstimatesTheNextFrenchDraws(): void
+    {
+        $this->createDraw('draw-loto', 'loto');
+        static::getContainer()->get(ForecastManager::class)->computeAll();
+
+        $this->client->request('GET', '/');
+        self::assertSelectorTextContains('#forecast', 'Loto');
+        self::assertSelectorTextContains('#forecast', '19 068 840');
+
+        $this->client->request('GET', '/?country=belgique');
+        self::assertSelectorNotExists('#forecast');
+    }
+
+    public function testGeneralStatisticsAreLimitedToTheNumbersOfAFrenchGame(): void
+    {
+        $this->repository->save((new Draw())->setCountry(Country::Italy)->setGame('lotto')->setDate(new \DateTime('2026-09-16'))->setBalls([7, 45, 50, 80, 88]), true);
+
+        $numbers = fn (string $url) => $this->client->request('GET', $url)->filter('#collapseTwo tbody tr')->each(static fn ($row) => (int) $row->filter('td')->first()->text());
+
+        self::assertSame([7, 45], $numbers('/'));
+        self::assertSame([7, 45, 50], $numbers('/?reference=euromillions'));
+        $this->client->request('GET', '/?reference=inconnu');
+        self::assertResponseStatusCodeSame(404);
+    }
+
+    #[\PHPUnit\Framework\Attributes\DataProvider('pages')]
+    public function testGeneralTabIsTheDefaultAndCoversTheWholeWorld(string $url): void
+    {
+        $this->createDraw('draw-france', 'keno');
+        $this->createDraw('draw-belgique', 'pick3', Country::Belgium);
+
+        $this->repository->save((new Draw())->setGame('loto')->setDate(new \DateTime('2026-09-16'))->setBalls([1, 2, 3, 4, 49]), true);
+
+        $crawler = $this->client->request('GET', $url);
+
+        self::assertResponseIsSuccessful();
+        self::assertSelectorTextSame('.nav-pills .nav-link.active', 'Général');
+        if ($url === $this->path) {
+            self::assertSelectorTextContains('table', 'draw-france');
+            self::assertSelectorTextContains('table', 'draw-belgique');
+            self::assertSelectorTextContains('table', 'Belgique');
+            self::assertCount(90, $crawler->filter('.btn-check'));
+        } else {
+            self::assertSelectorTextNotContains('#collapseTwo', 'no records found');
+        }
+    }
+
+    public static function pages(): iterable
+    {
+        yield 'statistics' => ['/'];
+        yield 'search' => ['/draw/'];
+    }
+
+    public function testEditingAForeignDrawKeepsItsCountryAndGame(): void
+    {
+        $id = $this->createDraw('draw-be', 'pick3', Country::Belgium)->getId();
+
+        $this->client->request('GET', sprintf('%s%s/edit', $this->path, $id));
+        $this->client->submitForm('Update', $this->formData('draw-be-updated'));
+
+        self::assertResponseRedirects($this->path);
+        $draw = $this->repository->find($id);
+        self::assertSame('draw-be-updated', $draw->getNbDraw());
+        self::assertSame('pick3', $draw->getGame());
+        self::assertSame(Country::Belgium, $draw->getCountry());
+        self::assertSame('2026-09-15', $draw->getPeriod());
     }
 
     public function testNew(): void
     {
-        $originalNumObjectsInRepository = count($this->repository->findAll());
-
-        $this->markTestIncomplete();
         $this->client->request('GET', sprintf('%snew', $this->path));
 
-        self::assertResponseStatusCodeSame(200);
+        self::assertResponseIsSuccessful();
 
-        $this->client->submitForm('Save', [
-            'draw[nbDraw]' => 'Testing',
-            'draw[day]' => 'Testing',
-            'draw[date]' => 'Testing',
-            'draw[ball1]' => 'Testing',
-            'draw[ball2]' => 'Testing',
-            'draw[ball3]' => 'Testing',
-            'draw[ball4]' => 'Testing',
-            'draw[ball5]' => 'Testing',
-            'draw[luckyBall]' => 'Testing',
-            'draw[winComboAsc]' => 'Testing',
-            'draw[nbWinRank1]' => 'Testing',
-            'draw[amountRank1]' => 'Testing',
-            'draw[nbWinRank2]' => 'Testing',
-            'draw[amountRank2]' => 'Testing',
-            'draw[nbWinRank3]' => 'Testing',
-            'draw[amountRank3]' => 'Testing',
-            'draw[nbWinRank4]' => 'Testing',
-            'draw[amountRank4]' => 'Testing',
-            'draw[nbWinRank5]' => 'Testing',
-            'draw[amountRank5]' => 'Testing',
-            'draw[nbWinRank6]' => 'Testing',
-            'draw[amountRank6]' => 'Testing',
-            'draw[nbWinRank7]' => 'Testing',
-            'draw[amountRank7]' => 'Testing',
-            'draw[nbWinRank8]' => 'Testing',
-            'draw[amountRank8]' => 'Testing',
-            'draw[nbWinRank9]' => 'Testing',
-            'draw[amountRank9]' => 'Testing',
-        ]);
+        $this->client->submitForm('Save', $this->formData('draw-001'));
 
-        self::assertResponseRedirects('/draw/');
-
-        self::assertSame($originalNumObjectsInRepository + 1, count($this->repository->findAll()));
+        self::assertResponseRedirects($this->path);
+        self::assertNotNull($this->repository->findOneBy(['nbDraw' => 'draw-001']));
     }
 
     public function testShow(): void
     {
-        $this->markTestIncomplete();
-        $fixture = new Draw();
-        $fixture->setNbDraw('My Title');
-        $fixture->setDay('My Title');
-        $fixture->setDate('My Title');
-        $fixture->setBall1('My Title');
-        $fixture->setBall2('My Title');
-        $fixture->setBall3('My Title');
-        $fixture->setBall4('My Title');
-        $fixture->setBall5('My Title');
-        $fixture->setLuckyBall('My Title');
-        $fixture->setWinComboAsc('My Title');
-        $fixture->setNbWinRank1('My Title');
-        $fixture->setAmountRank1('My Title');
-        $fixture->setNbWinRank2('My Title');
-        $fixture->setAmountRank2('My Title');
-        $fixture->setNbWinRank3('My Title');
-        $fixture->setAmountRank3('My Title');
-        $fixture->setNbWinRank4('My Title');
-        $fixture->setAmountRank4('My Title');
-        $fixture->setNbWinRank5('My Title');
-        $fixture->setAmountRank5('My Title');
-        $fixture->setNbWinRank6('My Title');
-        $fixture->setAmountRank6('My Title');
-        $fixture->setNbWinRank7('My Title');
-        $fixture->setAmountRank7('My Title');
-        $fixture->setNbWinRank8('My Title');
-        $fixture->setAmountRank8('My Title');
-        $fixture->setNbWinRank9('My Title');
-        $fixture->setAmountRank9('My Title');
+        $draw = $this->createDraw('draw-002');
 
-        $this->repository->save($fixture, true);
+        $this->client->request('GET', sprintf('%s%s', $this->path, $draw->getId()));
 
-        $this->client->request('GET', sprintf('%s%s', $this->path, $fixture->getId()));
-
-        self::assertResponseStatusCodeSame(200);
+        self::assertResponseIsSuccessful();
         self::assertPageTitleContains('Draw');
-
-        // Use assertions to check that the properties are properly displayed.
+        self::assertSelectorTextContains('body', 'draw-002');
     }
 
     public function testEdit(): void
     {
-        $this->markTestIncomplete();
-        $fixture = new Draw();
-        $fixture->setNbDraw('My Title');
-        $fixture->setDay('My Title');
-        $fixture->setDate('My Title');
-        $fixture->setBall1('My Title');
-        $fixture->setBall2('My Title');
-        $fixture->setBall3('My Title');
-        $fixture->setBall4('My Title');
-        $fixture->setBall5('My Title');
-        $fixture->setLuckyBall('My Title');
-        $fixture->setWinComboAsc('My Title');
-        $fixture->setNbWinRank1('My Title');
-        $fixture->setAmountRank1('My Title');
-        $fixture->setNbWinRank2('My Title');
-        $fixture->setAmountRank2('My Title');
-        $fixture->setNbWinRank3('My Title');
-        $fixture->setAmountRank3('My Title');
-        $fixture->setNbWinRank4('My Title');
-        $fixture->setAmountRank4('My Title');
-        $fixture->setNbWinRank5('My Title');
-        $fixture->setAmountRank5('My Title');
-        $fixture->setNbWinRank6('My Title');
-        $fixture->setAmountRank6('My Title');
-        $fixture->setNbWinRank7('My Title');
-        $fixture->setAmountRank7('My Title');
-        $fixture->setNbWinRank8('My Title');
-        $fixture->setAmountRank8('My Title');
-        $fixture->setNbWinRank9('My Title');
-        $fixture->setAmountRank9('My Title');
+        $draw = $this->createDraw('draw-003');
 
-        $this->repository->save($fixture, true);
+        $this->client->request('GET', sprintf('%s%s/edit', $this->path, $draw->getId()));
 
-        $this->client->request('GET', sprintf('%s%s/edit', $this->path, $fixture->getId()));
+        self::assertResponseIsSuccessful();
 
-        $this->client->submitForm('Update', [
-            'draw[nbDraw]' => 'Something New',
-            'draw[day]' => 'Something New',
-            'draw[date]' => 'Something New',
-            'draw[ball1]' => 'Something New',
-            'draw[ball2]' => 'Something New',
-            'draw[ball3]' => 'Something New',
-            'draw[ball4]' => 'Something New',
-            'draw[ball5]' => 'Something New',
-            'draw[luckyBall]' => 'Something New',
-            'draw[winComboAsc]' => 'Something New',
-            'draw[nbWinRank1]' => 'Something New',
-            'draw[amountRank1]' => 'Something New',
-            'draw[nbWinRank2]' => 'Something New',
-            'draw[amountRank2]' => 'Something New',
-            'draw[nbWinRank3]' => 'Something New',
-            'draw[amountRank3]' => 'Something New',
-            'draw[nbWinRank4]' => 'Something New',
-            'draw[amountRank4]' => 'Something New',
-            'draw[nbWinRank5]' => 'Something New',
-            'draw[amountRank5]' => 'Something New',
-            'draw[nbWinRank6]' => 'Something New',
-            'draw[amountRank6]' => 'Something New',
-            'draw[nbWinRank7]' => 'Something New',
-            'draw[amountRank7]' => 'Something New',
-            'draw[nbWinRank8]' => 'Something New',
-            'draw[amountRank8]' => 'Something New',
-            'draw[nbWinRank9]' => 'Something New',
-            'draw[amountRank9]' => 'Something New',
-        ]);
+        $this->client->submitForm('Update', $this->formData('draw-003-updated'));
 
-        self::assertResponseRedirects('/draw/');
-
-        $fixture = $this->repository->findAll();
-
-        self::assertSame('Something New', $fixture[0]->getNbDraw());
-        self::assertSame('Something New', $fixture[0]->getDay());
-        self::assertSame('Something New', $fixture[0]->getDate());
-        self::assertSame('Something New', $fixture[0]->getBall1());
-        self::assertSame('Something New', $fixture[0]->getBall2());
-        self::assertSame('Something New', $fixture[0]->getBall3());
-        self::assertSame('Something New', $fixture[0]->getBall4());
-        self::assertSame('Something New', $fixture[0]->getBall5());
-        self::assertSame('Something New', $fixture[0]->getLuckyBall());
-        self::assertSame('Something New', $fixture[0]->getWinComboAsc());
-        self::assertSame('Something New', $fixture[0]->getNbWinRank1());
-        self::assertSame('Something New', $fixture[0]->getAmountRank1());
-        self::assertSame('Something New', $fixture[0]->getNbWinRank2());
-        self::assertSame('Something New', $fixture[0]->getAmountRank2());
-        self::assertSame('Something New', $fixture[0]->getNbWinRank3());
-        self::assertSame('Something New', $fixture[0]->getAmountRank3());
-        self::assertSame('Something New', $fixture[0]->getNbWinRank4());
-        self::assertSame('Something New', $fixture[0]->getAmountRank4());
-        self::assertSame('Something New', $fixture[0]->getNbWinRank5());
-        self::assertSame('Something New', $fixture[0]->getAmountRank5());
-        self::assertSame('Something New', $fixture[0]->getNbWinRank6());
-        self::assertSame('Something New', $fixture[0]->getAmountRank6());
-        self::assertSame('Something New', $fixture[0]->getNbWinRank7());
-        self::assertSame('Something New', $fixture[0]->getAmountRank7());
-        self::assertSame('Something New', $fixture[0]->getNbWinRank8());
-        self::assertSame('Something New', $fixture[0]->getAmountRank8());
-        self::assertSame('Something New', $fixture[0]->getNbWinRank9());
-        self::assertSame('Something New', $fixture[0]->getAmountRank9());
+        self::assertResponseRedirects($this->path);
+        self::assertSame('draw-003-updated', $this->repository->find($draw->getId())?->getNbDraw());
+        self::assertSame([1, 2, 3, 4, 5], $this->repository->find($draw->getId())?->getBalls());
     }
 
     public function testRemove(): void
     {
-        $this->markTestIncomplete();
+        $draw = $this->createDraw('draw-004');
 
-        $originalNumObjectsInRepository = count($this->repository->findAll());
-
-        $fixture = new Draw();
-        $fixture->setNbDraw('My Title');
-        $fixture->setDay('My Title');
-        $fixture->setDate('My Title');
-        $fixture->setBall1('My Title');
-        $fixture->setBall2('My Title');
-        $fixture->setBall3('My Title');
-        $fixture->setBall4('My Title');
-        $fixture->setBall5('My Title');
-        $fixture->setLuckyBall('My Title');
-        $fixture->setWinComboAsc('My Title');
-        $fixture->setNbWinRank1('My Title');
-        $fixture->setAmountRank1('My Title');
-        $fixture->setNbWinRank2('My Title');
-        $fixture->setAmountRank2('My Title');
-        $fixture->setNbWinRank3('My Title');
-        $fixture->setAmountRank3('My Title');
-        $fixture->setNbWinRank4('My Title');
-        $fixture->setAmountRank4('My Title');
-        $fixture->setNbWinRank5('My Title');
-        $fixture->setAmountRank5('My Title');
-        $fixture->setNbWinRank6('My Title');
-        $fixture->setAmountRank6('My Title');
-        $fixture->setNbWinRank7('My Title');
-        $fixture->setAmountRank7('My Title');
-        $fixture->setNbWinRank8('My Title');
-        $fixture->setAmountRank8('My Title');
-        $fixture->setNbWinRank9('My Title');
-        $fixture->setAmountRank9('My Title');
-
-        $this->repository->save($fixture, true);
-
-        self::assertSame($originalNumObjectsInRepository + 1, count($this->repository->findAll()));
-
-        $this->client->request('GET', sprintf('%s%s', $this->path, $fixture->getId()));
+        $this->client->request('GET', sprintf('%s%s', $this->path, $draw->getId()));
         $this->client->submitForm('Delete');
 
-        self::assertSame($originalNumObjectsInRepository, count($this->repository->findAll()));
-        self::assertResponseRedirects('/draw/');
+        self::assertResponseRedirects($this->path);
+        self::assertNull($this->repository->find($draw->getId()));
+    }
+
+    /**
+     * @return array<string, int|string>
+     */
+    private function formData(string $drawNumber): array
+    {
+        return [
+            'draw[nbDraw]' => $drawNumber,
+            'draw[day]' => 'Monday',
+            'draw[date]' => '2026-09-15',
+            'draw[ball1]' => 1,
+            'draw[ball2]' => 2,
+            'draw[ball3]' => 3,
+            'draw[ball4]' => 4,
+            'draw[ball5]' => 5,
+            'draw[luckyBall]' => 6,
+            'draw[winComboAsc]' => '1-2-3-4-5',
+            'draw[nbWinRank1]' => 1,
+            'draw[amountRank1]' => '1000.50',
+        ];
+    }
+
+    private function createDraw(string $drawNumber, ?string $game = null, Country $country = Country::France): Draw
+    {
+        $draw = (new Draw())
+            ->setNbDraw($drawNumber)
+            ->setCountry($country)
+            ->setGame($game)
+            ->setDay('Monday')
+            ->setDate(new \DateTime('2026-09-15'))
+            ->setBall1(1)
+            ->setBall2(2)
+            ->setBall3(3)
+            ->setBall4(4)
+            ->setBall5(5)
+            ->setLuckyBall(6)
+            ->setWinComboAsc('1-2-3-4-5')
+            ->setNbWinRank1(1)
+            ->setAmountRank1(1000.50);
+
+        $this->repository->save($draw, true);
+
+        return $draw;
     }
 }

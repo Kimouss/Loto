@@ -2,22 +2,49 @@
 
 namespace App\Entity;
 
+use App\Enum\Country;
 use App\Repository\DrawRepository;
 use Doctrine\DBAL\Types\Types;
 use Doctrine\ORM\Mapping as ORM;
 use Symfony\Bridge\Doctrine\Validator\Constraints\UniqueEntity;
 
 #[ORM\Entity(repositoryClass: DrawRepository::class)]
-#[UniqueEntity('nbDraw')]
+#[ORM\UniqueConstraint(name: 'uniq_draw_identity', columns: ['country', 'game', 'period', 'slot'])]
+#[ORM\Index(name: 'idx_draw_country_period_slot', columns: ['country', 'period', 'slot', 'game'])]
+#[ORM\Index(name: 'idx_draw_period_slot', columns: ['period', 'slot'])]
+#[ORM\HasLifecycleCallbacks]
+#[UniqueEntity(['country', 'game', 'period', 'slot'])]
 class Draw
 {
     #[ORM\Id]
-    #[ORM\GeneratedValue]
+    #[ORM\GeneratedValue(strategy: 'IDENTITY')]
     #[ORM\Column]
     private ?int $id = null;
 
     #[ORM\Column(nullable: true)]
     private ?string $nbDraw = null;
+
+    #[ORM\Column(length: 30, enumType: Country::class, options: ['default' => Country::France->value])]
+    private Country $country = Country::France;
+
+    #[ORM\Column(length: 20, nullable: true)]
+    private ?string $game = null;
+
+    /** Day of the draw, or its week ("1957 S11") when the source gives no date. */
+    #[ORM\Column(length: 10, options: ['default' => '', 'collation' => 'C'])]
+    private string $period = '';
+
+    /** Tells apart the draws of a same day: rank, "midi"/"soir", time, wheel, or number for Amigo. */
+    #[ORM\Column(length: 20, options: ['default' => '', 'collation' => 'C'])]
+    private string $slot = '';
+
+    /** @var list<int>|null every ball, in drawing order */
+    #[ORM\Column(type: Types::JSON, nullable: true, options: ['jsonb' => true])]
+    private ?array $balls = null;
+
+    /** @var array<string, mixed>|null numbers specific to a game: stars, multiplier, letter... */
+    #[ORM\Column(type: Types::JSON, nullable: true)]
+    private ?array $extras = null;
 
     #[ORM\Column(length: 255, nullable: true)]
     private ?string $day = null;
@@ -100,6 +127,24 @@ class Draw
     #[ORM\Column(nullable: true)]
     private ?float $amountRank9 = null;
 
+    #[ORM\Column(nullable: true)]
+    private ?int $nbWinRank10 = null;
+
+    #[ORM\Column(nullable: true)]
+    private ?float $amountRank10 = null;
+
+    /** Keeps the full list in line with the five balls editable in the form. */
+    #[ORM\PrePersist]
+    #[ORM\PreUpdate]
+    public function syncBalls(): void
+    {
+        $firstBalls = [$this->ball1, $this->ball2, $this->ball3, $this->ball4, $this->ball5];
+        $this->balls = array_values(array_filter(
+            [...$firstBalls, ...array_slice($this->balls ?? [], 5)],
+            static fn (?int $ball) => $ball !== null
+        ));
+    }
+
     public function getId(): ?int
     {
         return $this->id;
@@ -137,6 +182,9 @@ class Draw
     public function setDate(?\DateTimeInterface $date): self
     {
         $this->date = $date;
+        if ($date) {
+            $this->period = $date->format('Y-m-d');
+        }
 
         return $this;
     }
@@ -437,6 +485,96 @@ class Draw
     public function setAmountRank9(?float $amountRank9): self
     {
         $this->amountRank9 = $amountRank9;
+
+        return $this;
+    }
+
+    public function getCountry(): Country
+    {
+        return $this->country;
+    }
+
+    public function setCountry(Country $country): self
+    {
+        $this->country = $country;
+
+        return $this;
+    }
+
+    public function getPeriod(): string
+    {
+        return $this->period;
+    }
+
+    public function getGame(): ?string
+    {
+        return $this->game;
+    }
+
+    public function setGame(?string $game): self
+    {
+        $this->game = $game;
+
+        return $this;
+    }
+
+    public function getSlot(): string
+    {
+        return $this->slot;
+    }
+
+    public function setSlot(string $slot): self
+    {
+        $this->slot = $slot;
+
+        return $this;
+    }
+
+    public function getBalls(): ?array
+    {
+        return $this->balls;
+    }
+
+    public function setBalls(array $balls): self
+    {
+        $this->balls = $balls;
+        [$this->ball1, $this->ball2, $this->ball3, $this->ball4, $this->ball5] = array_pad($balls, 5, null);
+
+        return $this;
+    }
+
+    public function getExtras(): ?array
+    {
+        return $this->extras;
+    }
+
+    public function setExtras(?array $extras): self
+    {
+        $this->extras = $extras;
+
+        return $this;
+    }
+
+    public function getNbWinRank10(): ?int
+    {
+        return $this->nbWinRank10;
+    }
+
+    public function setNbWinRank10(?int $nbWinRank10): self
+    {
+        $this->nbWinRank10 = $nbWinRank10;
+
+        return $this;
+    }
+
+    public function getAmountRank10(): ?float
+    {
+        return $this->amountRank10;
+    }
+
+    public function setAmountRank10(?float $amountRank10): self
+    {
+        $this->amountRank10 = $amountRank10;
 
         return $this;
     }

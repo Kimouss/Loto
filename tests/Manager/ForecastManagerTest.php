@@ -1,0 +1,86 @@
+<?php
+
+namespace App\Tests\Manager;
+
+use App\Entity\Draw;
+use App\Enum\Country;
+use App\Manager\ForecastManager;
+use App\Repository\DrawRepository;
+use Symfony\Bundle\FrameworkBundle\Test\KernelTestCase;
+
+class ForecastManagerTest extends KernelTestCase
+{
+    private DrawRepository $repository;
+    private ForecastManager $manager;
+
+    protected function setUp(): void
+    {
+        $this->repository = static::getContainer()->get(DrawRepository::class);
+        $this->repository->createQueryBuilder('d')->delete()->getQuery()->execute();
+        $this->manager = static::getContainer()->get(ForecastManager::class);
+    }
+
+    public function testLotoIsStudiedWithTheGamesSharingItsRulesAndTheirSecondDraws(): void
+    {
+        $this->createDraw('loto', '2026-12-14', [1, 2, 3, 4, 45], 7, ['second_tirage' => [1, 2, 3, 4, 45]]);
+        $this->createDraw('loto', '2026-12-16', [1, 2, 3, 4, 45], 7);
+        $this->createDraw('superloto', '2026-12-11', [1, 2, 3, 4, 45], 7);
+        $this->createDraw('loto', '2026-12-16', [6, 7, 80, 81, 82], null, null, Country::Belgium);
+
+        $forecasts = $this->compute('2026-12-17');
+
+        self::assertSame(['loto'], array_keys($forecasts));
+        self::assertSame('Loto, Super Loto, Grand Loto, Loto de Noël', $forecasts['loto']['label']);
+        self::assertSame(4, $forecasts['loto']['draws']);
+        self::assertSame(5, $forecasts['loto']['world_draws']);
+        self::assertCount(5, $forecasts['loto']['numbers']);
+        self::assertLessThanOrEqual(49, max($forecasts['loto']['numbers']));
+        self::assertSame([7], $forecasts['loto']['bonus']);
+        self::assertSame(19068840, $forecasts['loto']['odds']);
+        // Monday and Wednesday only: the Friday of the Super Loto does not count.
+        self::assertSame('2026-12-21', $forecasts['loto']['date']->format('Y-m-d'));
+    }
+
+    public function testEveryGameHasItsOwnForecast(): void
+    {
+        $this->createDraw('amigo', '2026-12-17', range(1, 7));
+        $this->createDraw('crescendo', '2026-12-12', range(1, 10));
+        $this->createDraw('keno', '2026-12-16', range(1, 16));
+        $this->createDraw('eurodreams', '2026-12-14', range(1, 6), null, ['numero_dream' => '1']);
+        $this->createDraw('euromillions', '2026-12-15', range(1, 5), null, ['etoiles' => [2, 6]]);
+
+        $forecasts = $this->compute('2026-12-17');
+
+        self::assertEquals(
+            ['amigo' => 1184040, 'crescendo' => 3268760, 'keno' => 4446435, 'eurodreams' => 19191900, 'euromillions' => 139838160],
+            array_column($forecasts, 'odds', 'game')
+        );
+        self::assertEquals(
+            ['amigo' => 7, 'crescendo' => 10, 'keno' => 10, 'eurodreams' => 6, 'euromillions' => 5],
+            array_map(static fn (array $forecast) => count($forecast['numbers']), $forecasts)
+        );
+        self::assertSame([2, 6], $forecasts['euromillions']['bonus']);
+        self::assertSame('2026-12-17', $forecasts['amigo']['date']->format('Y-m-d'));
+        self::assertSame('2026-12-19', $forecasts['crescendo']['date']->format('Y-m-d'));
+    }
+
+    public function testNoDrawGivesNoForecast(): void
+    {
+        self::assertSame([], $this->compute('2026-12-17'));
+    }
+
+    private function compute(string $today): array
+    {
+        $this->manager->computeAll();
+
+        return $this->manager->forecasts(new \DateTimeImmutable($today));
+    }
+
+    private function createDraw(string $game, string $date, array $balls, ?int $luckyBall = null, ?array $extras = null, Country $country = Country::France): void
+    {
+        $this->repository->save(
+            (new Draw())->setCountry($country)->setGame($game)->setDate(new \DateTime($date))->setBalls($balls)->setLuckyBall($luckyBall)->setExtras($extras),
+            true
+        );
+    }
+}

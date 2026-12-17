@@ -1,7 +1,7 @@
 <div {{ attributes }}>
     <div class="row justify-content-md-center mt-3">
         <div class="col-md-auto">
-            {% for i in 1..50 %}
+            {% for i in 1..this.highestBall %}
                 {% set condition = loop.index % 10 == 0 %}
                 {% if condition %}
                     <div class="btn-group" role="group" aria-label="Basic checkbox toggle button group">
@@ -60,23 +60,29 @@
                             <thead>
                             {% if query is empty %}
                                 <tr>
-                                    <th>{{ knp_pagination_sortable(this.pagination, 'NbDraw', 'draw.nbDraw') }}</th>
-                                    <th>{{ knp_pagination_sortable(this.pagination, 'Day', 'draw.day') }}</th>
-                                    <th>{{ knp_pagination_sortable(this.pagination, 'Date', 'draw.date') }}</th>
-                                    <th>{{ knp_pagination_sortable(this.pagination, 'Ball1', 'draw.ball1') }}</th>
-                                    <th>{{ knp_pagination_sortable(this.pagination, 'Ball2', 'draw.ball2') }}</th>
-                                    <th>{{ knp_pagination_sortable(this.pagination, 'Ball3', 'draw.ball3') }}</th>
-                                    <th>{{ knp_pagination_sortable(this.pagination, 'Ball4', 'draw.ball4') }}</th>
-                                    <th>{{ knp_pagination_sortable(this.pagination, 'Ball5', 'draw.ball5') }}</th>
-                                    <th>{{ knp_pagination_sortable(this.pagination, 'LuckyBall', 'draw.luckyBall') }}</th>
-                                    <th>{{ knp_pagination_sortable(this.pagination, 'WinComboAsc', 'draw.winComboAsc') }}</th>
-                                    <th>{{ knp_pagination_sortable(this.pagination, 'actions', '') }}</th>
+                                    <th>{{ knp_pagination_sortable(computed.pagination, 'NbDraw', 'draw.nbDraw') }}</th>
+                                    <th>{{ knp_pagination_sortable(computed.pagination, 'Country', 'draw.country') }}</th>
+                                    <th>{{ knp_pagination_sortable(computed.pagination, 'Game', 'draw.game') }}</th>
+                                    <th>{{ knp_pagination_sortable(computed.pagination, 'Day', 'draw.day') }}</th>
+                                    <th>{{ knp_pagination_sortable(computed.pagination, 'Date', 'draw.period') }}</th>
+                                    <th>{{ knp_pagination_sortable(computed.pagination, 'Slot', 'draw.slot') }}</th>
+                                    <th>{{ knp_pagination_sortable(computed.pagination, 'Ball1', 'draw.ball1') }}</th>
+                                    <th>{{ knp_pagination_sortable(computed.pagination, 'Ball2', 'draw.ball2') }}</th>
+                                    <th>{{ knp_pagination_sortable(computed.pagination, 'Ball3', 'draw.ball3') }}</th>
+                                    <th>{{ knp_pagination_sortable(computed.pagination, 'Ball4', 'draw.ball4') }}</th>
+                                    <th>{{ knp_pagination_sortable(computed.pagination, 'Ball5', 'draw.ball5') }}</th>
+                                    <th>{{ knp_pagination_sortable(computed.pagination, 'LuckyBall', 'draw.luckyBall') }}</th>
+                                    <th>{{ knp_pagination_sortable(computed.pagination, 'WinComboAsc', 'draw.winComboAsc') }}</th>
+                                    <th>{{ knp_pagination_sortable(computed.pagination, 'actions', '') }}</th>
                                 </tr>
                             {% else %}
                                 <tr>
                                     <th>NbDraw</th>
+                                    <th>Country</th>
+                                    <th>Game</th>
                                     <th>Day</th>
                                     <th>Date</th>
+                                    <th>Slot</th>
                                     <th>Ball1</th>
                                     <th>Ball2</th>
                                     <th>Ball3</th>
@@ -89,11 +95,14 @@
                             {% endif %}
                             </thead>
                             <tbody>
-                            {% for draw in this.pagination %}
+                            {% for draw in computed.pagination %}
                                 <tr>
                                     <td>{{ draw.nbDraw }}</td>
+                                    <td>{{ draw.country.label }}</td>
+                                    <td>{{ draw.game }}</td>
                                     <td>{{ draw.day }}</td>
-                                    <td>{{ draw.date ? draw.date|date('Y-m-d') : '' }}</td>
+                                    <td>{{ draw.period }}</td>
+                                    <td>{{ draw.slot }}</td>
                                     <td>{{ draw.ball1 }}</td>
                                     <td>{{ draw.ball2 }}</td>
                                     <td>{{ draw.ball3 }}</td>
@@ -120,7 +129,7 @@
                     <div class="row justify-content-md-center mt-3">
                         <div class="col-md-auto">
                             <div class="navigation">
-                                {{ knp_pagination_render(this.pagination) }}
+                                {{ knp_pagination_render(computed.pagination) }}
                             </div>
                         </div>
                     </div>

@@ -1,146 +1,146 @@
-DOCKER_COMPOSE  = docker-compose
-
-EXEC_PHP        = $(DOCKER_COMPOSE) exec -T php
-EXEC_JS        = $(DOCKER_COMPOSE) exec -T php
-
-SYMFONY         = $(EXEC_PHP) bin/console
-COMPOSER        = $(EXEC_PHP) composer
-YARN            = $(EXEC_JS) yarn
-NPM				= $(EXEC_JS) npm
-EXEC_CURL		= curl -X POST -H 'Content-type: application/json' https://hooks.slack.com/services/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 --data
-
-
-build:
-	@$(DOCKER_COMPOSE) pull --ignore-pull-failures
-	$(DOCKER_COMPOSE) build --pull
-
-kill:
-	$(DOCKER_COMPOSE) kill
-	$(DOCKER_COMPOSE) down --volumes --remove-orphans
-
-install: ## Install and start the project
-install: .env.local networks build start assets success
-
-reset: ## Stop and start a fresh install of the project
-reset: kill install
-
-networks:
-	 -docker network create loto_network
-
-start: ## Start the project
-	$(DOCKER_COMPOSE) up -d --remove-orphans --no-recreate
-
-stop: ## Stop the project
-	$(DOCKER_COMPOSE) stop
-
-clean: ## Stop the project and remove generated files
-clean: kill
-	rm -rf .env.local vendor node_modules
-
-success:
-	@echo '\033[1;32mInstall done\033[0m';
-
-.PHONY: networks build kill install reset start stop clean success
-
-##
-## Utils
-## -----
-##
-cache: ## Reset cache
-cache:
-	@$(SYMFONY) cache:clear --no-warmup
-
-mysql: ## Reset the database and load fixtures
-mysql: .env.local vendor
-	-$(SYMFONY) doctrine:database:drop --if-exists --force
-	-$(SYMFONY) doctrine:database:create --if-not-exists
-	-$(SYMFONY) doctrine:migrations:migrate --no-interaction --allow-no-migration
-
-migration: ## Generate a new doctrine migration
-migration: vendor
-	-$(SYMFONY) doctrine:migrations:diff
-
-assets: vendor
-	$(SYMFONY) assets:install public
-
-update-composer: ## update-composer
-update-composer:
-	$(COMPOSER) update
-
-.PHONY: mongo mysql migration assets jwt jwt-override update-composer deploy-dev deploy-pp deploy-prod
-
-# rules based on files
-composer.lock: ## Update composer
-	$(COMPOSER) update --lock --no-scripts --no-interaction
-
-vendor: composer.lock
-	$(COMPOSER) install
-
-package-lock.json: package.json
-	$(NPM) upgrade
-
-node_modules: package-lock.json
-	$(NPM) install
-	$(NPM) run dev
-	@touch -c node_modules
-
-npm_watch: ## Run npm watcher
-npm_watch:
-	$(NPM) run watch
-
-npm_dev: ## Build npm
-npm_dev:
-	$(NPM) run dev
-
-.env.local: .env
-	@if [ -f .env.local ]; \
-	then\
-		echo '\033[1;41m/!\ The .env file has changed. Please check your .env.local file.\033[0m';\
-		diff .env .env.local;\
-		touch .env.local;\
-		exit 1;\
-	else\
-		echo cp .env .env.local;\
-		cp .env .env.local;\
-	fi
-
-
-##
-## IMPORT DATA ##
-##
-success_import:
-	@echo '\033[1;32mAll imported\033[0m';
-
-import: import_loto import_euromillions import_superloto import_extraloto success_import
-
-import_loto:
-	$(SYMFONY) app:import:csv archive/loto_197605.csv
-	$(SYMFONY) app:import:csv archive/loto_200810.csv
-	$(SYMFONY) app:import:csv archive/loto_201703.csv
-	$(SYMFONY) app:import:csv archive/loto_201902.csv
-	$(SYMFONY) app:import:csv archive/loto_201911.csv
-
-import_euromillions:
-	$(SYMFONY) app:import:csv archive/euromillions_200402.csv
-	$(SYMFONY) app:import:csv archive/euromillions_201105.csv
-	$(SYMFONY) app:import:csv archive/euromillions_201402.csv
-	$(SYMFONY) app:import:csv archive/euromillions_201609.csv
-	$(SYMFONY) app:import:csv archive/euromillions_201902.csv
-	$(SYMFONY) app:import:csv archive/euromillions_202002.csv
-
-import_superloto:
-	$(SYMFONY) app:import:csv archive/superloto_199605.csv
-	$(SYMFONY) app:import:csv archive/superloto_200810.csv
-	$(SYMFONY) app:import:csv archive/superloto_201703.csv
-	$(SYMFONY) app:import:csv archive/superloto_201907.csv
-
-import_extraloto:
-	$(SYMFONY) app:import:csv archive/grandloto_201912.csv
-	$(SYMFONY) app:import:csv archive/lotonoel_201703.csv
-
-mysql_data: mysql import
+COMPOSE = docker compose
+PHP = $(COMPOSE) exec -T php
+CONSOLE = $(PHP) bin/console
+COMPOSER = $(PHP) composer
+NPM = $(PHP) npm
+ARCHIVE ?= archive/fdj_2026-12-17
+WORLD ?= archive/monde_2026-12-17
+COUNTRY ?= *
+IMPORT = $(CONSOLE) --no-debug app:import:csv
+STATISTICS = $(CONSOLE) --no-debug app:statistics:warm
 
 .DEFAULT_GOAL := help
-help:
-	@grep -E '(^[a-zA-Z_-]+:.*?##.*$$)|(^##)' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*?## "}; {printf "\033[32m%-30s\033[0m %s\n", $$1, $$2}' | sed -e 's/\[32m##/[33m/'
-.PHONY: help
+
+install: network build start dependencies assets database ## Build and initialise the application
+
+network: ## Check that the shared docker-stack network is available
+
+	@docker network inspect dipli >/dev/null
+
+build: network ## Build the application images
+
+	$(COMPOSE) build --pull
+
+start: network ## Start the web and PHP services
+
+	$(COMPOSE) up -d --remove-orphans
+
+stop: ## Stop the application services
+
+	$(COMPOSE) stop
+
+down: ## Remove application containers (keeps shared database data)
+
+	$(COMPOSE) down --remove-orphans
+
+restart: down start ## Restart the application services
+
+dependencies: composer-install npm-install ## Install PHP and JavaScript dependencies
+
+composer-install: ## Install the locked PHP dependencies
+
+	$(COMPOSER) install --no-interaction --prefer-dist
+
+npm-install: ## Install the locked JavaScript dependencies
+
+	$(NPM) ci
+
+assets: ## Install Symfony assets and build the frontend
+
+	$(CONSOLE) assets:install public --no-interaction
+	$(NPM) run build
+
+database: database-init database-migrate database-test-migrate ## Initialise databases and apply migrations
+
+database-init: ## Create the application and test databases on the shared PostgreSQL service
+
+	$(CONSOLE) doctrine:database:create --if-not-exists
+	$(CONSOLE) --env=test doctrine:database:create --if-not-exists
+
+database-migrate: ## Apply application migrations
+
+	$(CONSOLE) doctrine:migrations:migrate --no-interaction --allow-no-migration
+
+database-test-migrate: ## Apply migrations to the test database
+
+	$(CONSOLE) --env=test doctrine:migrations:migrate --no-interaction --allow-no-migration
+
+database-reset: ## Drop and recreate only the application databases (destructive)
+
+	$(CONSOLE) doctrine:database:drop --if-exists --force
+	$(CONSOLE) --env=test doctrine:database:drop --if-exists --force
+	$(MAKE) database
+
+import: import-loto import-euromillions import-superloto import-extraloto import-keno import-eurodreams import-crescendo statistics ## Import all bundled French draws, except Amigo
+
+# --no-debug keeps using a stale container after a code change, hence cache-clear.
+# The older loto_201911.csv holds the draw of 2019-11-04, which FDJ no longer publishes.
+import-loto: cache-clear
+
+	@for file in $(ARCHIVE)/loto_*.csv archive/loto_201911.csv; do $(IMPORT) $$file || exit 1; done
+
+import-euromillions: cache-clear
+
+	@for file in $(ARCHIVE)/euromillions_*.csv; do $(IMPORT) $$file || exit 1; done
+
+import-superloto: cache-clear
+
+	@for file in $(ARCHIVE)/superloto_*.csv; do $(IMPORT) $$file || exit 1; done
+
+import-extraloto: cache-clear
+
+	@for file in $(ARCHIVE)/grandloto_*.csv $(ARCHIVE)/lotonoel_*.csv; do $(IMPORT) $$file || exit 1; done
+
+import-keno: cache-clear
+
+	@for file in $(ARCHIVE)/keno_*.csv; do $(IMPORT) $$file || exit 1; done
+
+import-eurodreams: cache-clear
+
+	@for file in $(ARCHIVE)/eurodreams_*.csv; do $(IMPORT) $$file || exit 1; done
+
+import-crescendo: cache-clear
+
+	@for file in $(ARCHIVE)/crescendo_*.csv; do $(IMPORT) $$file || exit 1; done
+
+import-amigo: cache-clear ## Import the Amigo draws (more than a million)
+
+	@for file in $(ARCHIVE)/amigo_*.csv; do $(IMPORT) $$file || exit 1; done
+	$(STATISTICS)
+
+import-world: cache-clear ## Import the foreign draws, except Quick Draw (COUNTRY=belgique for a single country)
+
+	@for file in $(WORLD)/$(COUNTRY)/*.csv; do case $$file in */quick_draw_*) continue;; esac; $(IMPORT) $$file || exit 1; done
+	$(STATISTICS)
+
+import-quickdraw: cache-clear ## Import the New York Quick Draw (more than a million draws)
+
+	@for file in $(WORLD)/usa_new_york/quick_draw_*.csv; do $(IMPORT) $$file || exit 1; done
+	$(STATISTICS)
+
+statistics: cache-clear ## Compute the worldwide statistics and the forecasts
+
+	$(STATISTICS)
+
+test: database-test-migrate ## Run PHPUnit against the dedicated test database
+
+	$(PHP) env APP_ENV=test vendor/bin/phpunit
+
+lint: ## Check PHP syntax
+
+	$(PHP) sh -lc 'find src tests migrations -name "*.php" -print0 | xargs -0 -n1 php -l'
+
+cache-clear: ## Clear the Symfony cache, for the site and for the --no-debug commands
+
+	$(CONSOLE) --no-debug cache:clear --no-warmup
+	$(CONSOLE) cache:clear --no-warmup
+
+npm-watch: ## Rebuild frontend assets on source changes
+
+	$(NPM) run watch
+
+help: ## Show available commands
+
+	@grep -E '^[a-zA-Z_-]+:.*?## ' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*?## "}; {printf "\033[32m%-24s\033[0m %s\n", $$1, $$2}'
+
+.PHONY: install network build start stop down restart dependencies composer-install npm-install assets database database-init database-migrate database-test-migrate database-reset import import-loto import-euromillions import-superloto import-extraloto import-keno import-eurodreams import-crescendo import-amigo import-world import-quickdraw statistics test lint cache-clear npm-watch help

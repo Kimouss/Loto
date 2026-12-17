@@ -3,7 +3,11 @@
 namespace App\Form;
 
 use App\Entity\Draw;
+use App\Enum\Country;
+use App\Enum\Game;
 use Symfony\Component\Form\AbstractType;
+use Symfony\Component\Form\Extension\Core\Type\ChoiceType;
+use Symfony\Component\Form\Extension\Core\Type\EnumType;
 use Symfony\Component\Form\FormBuilderInterface;
 use Symfony\Component\OptionsResolver\OptionsResolver;
 
@@ -11,8 +15,25 @@ class DrawType extends AbstractType
 {
     public function buildForm(FormBuilderInterface $builder, array $options): void
     {
+        $games = array_combine(
+            array_map(static fn (Game $game) => $game->label(), Game::cases()),
+            array_column(Game::cases(), 'value')
+        );
+        $currentGame = ($options['data'] ?? null)?->getGame();
+        if ($currentGame !== null && !in_array($currentGame, $games, true)) {
+            $games[$currentGame] = $currentGame;
+        }
+
         $builder
             ->add('nbDraw')
+            ->add('country', EnumType::class, [
+                'class' => Country::class,
+                'choice_label' => static fn (Country $country) => $country->label(),
+            ])
+            ->add('game', ChoiceType::class, [
+                'required' => false,
+                'choices' => $games,
+            ])
             ->add('day')
             ->add('date')
             ->add('ball1')
@@ -40,6 +61,8 @@ class DrawType extends AbstractType
             ->add('amountRank8')
             ->add('nbWinRank9')
             ->add('amountRank9')
+            ->add('nbWinRank10')
+            ->add('amountRank10')
         ;
     }
 

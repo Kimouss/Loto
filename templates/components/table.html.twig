@@ -15,8 +15,12 @@
                     <strong>
                 {% endif %}
 
-                {% if head == 'percent' %}
-                    {{ row[head] | number_format(4, '.', ',') }}%
+                {% if head == 'deviation' %}
+                    {{ row[head] | number_format(2, '.', ',') }}%
+                {% elseif head == 'expected' %}
+                    {{ row[head] | number_format(1, '.', ' ') }}
+                {% elseif head == 'score' %}
+                    {{ row[head] | number_format(2, '.', ',') }}
                 {% else %}
                     {{ row[head] }}
                 {% endif %}

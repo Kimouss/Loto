@@ -1,0 +1,19 @@
+<ul class="nav nav-pills mt-3">
+    <li class="nav-item">
+        <a class="nav-link {% if not country %}active{% endif %}" href="{{ path(route) }}">Général</a>
+    </li>
+    {% for choice in countries %}
+        <li class="nav-item">
+            <a class="nav-link {% if country == choice %}active{% endif %}" href="{{ path(route, {country: choice.value}) }}">{{ choice.label }}</a>
+        </li>
+    {% endfor %}
+</ul>
+{% if games %}
+    <ul class="nav nav-pills mt-2">
+        {% for name, label in games %}
+            <li class="nav-item">
+                <a class="nav-link {% if game == name %}active{% endif %}" href="{{ path(route, {country: country.value, game: name}) }}">{{ label }}</a>
+            </li>
+        {% endfor %}
+    </ul>
+{% endif %}

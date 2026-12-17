@@ -2,6 +2,8 @@
 
 namespace App\Twig\Components;
 
+use App\Enum\Country;
+use App\Enum\Game;
 use App\Repository\DrawRepository;
 use Knp\Component\Pager\Pagination\PaginationInterface;
 use Knp\Component\Pager\PaginatorInterface;
@@ -18,6 +20,12 @@ class SearchNumbersComponent
     #[LiveProp(writable: true)]
     public ?string $query = null;
 
+    #[LiveProp]
+    public ?Country $country = null;
+
+    #[LiveProp]
+    public ?string $game = null;
+
     #[LiveProp(writable: true)]
     public int $limit = 10;
 
@@ -29,14 +37,24 @@ class SearchNumbersComponent
     {
     }
 
+    public function getHighestBall(): int
+    {
+        return match (true) {
+            $this->country !== Country::France => 90,
+            $this->game === Game::Keno->value => 70,
+            default => 50,
+        };
+    }
+
     public function getPagination(): PaginationInterface
     {
-        $query = $this->drawRepository->getAllQuery($this->query);
+        $query = $this->drawRepository->getAllQuery($this->query, $this->country, $this->game);
 
         return $this->paginator->paginate(
             $query,
             $this->requestStack->getCurrentRequest()->query->getInt('page', 1),
-            $this->limit
+            $this->limit,
+            [PaginatorInterface::DISTINCT => false]
         );
     }
 }

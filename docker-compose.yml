@@ -1,62 +1,34 @@
-version: '3.7'
 services:
     apache:
-        build: .docker/apache
+        build:
+            context: .docker/apache
         container_name: loto_apache
-        ports:
-            - '80'
-        volumes:
-            - .:/var/www/app:cached
         depends_on:
             - php
-        networks:
-            - loto_network
-
-    mysql:
-        image: mysql:latest
-        container_name: loto_mysql
         ports:
-            - '3306'
-        networks:
-            - loto_network
-        environment:
-            MYSQL_ROOT_PASSWORD: fej7vae1Gainoo9
-            MYSQL_DATABASE: loto
-            MYSQL_USER: dev
-            MYSQL_PASSWORD: dev
+            - '${APP_PORT:-8080}:80'
         volumes:
-            - ./.docker/data/mysql:/var/lib/mysql
-        command:
-            - "--default-authentication-plugin=mysql_native_password"
-            - "--lower_case_table_names=1"
-
-    phpmyadmin:
-        image: phpmyadmin/phpmyadmin
-        container_name: loto_phpmyadmin
-        environment:
-            PMA_HOST: mysql
-            PMA_PORT: 3306
-        ports:
-            - '80'
-        links:
-            - mysql
+            - .:/var/www/app:delegated
         networks:
-            - loto_network
+            - dipli
 
     php:
         build:
             context: .docker/php
             args:
-                USER_ID: ${USER_ID:-0}
-                GROUP_ID: ${GROUP_ID:-0}
+                USER_ID: ${USER_ID:-1000}
+                GROUP_ID: ${GROUP_ID:-1000}
         container_name: loto_php
+        # Gives DATABASE_URL to every environment, tests included.
+        env_file: .env.local
+        environment:
+            APP_ENV: ${APP_ENV:-dev}
         volumes:
-            - .:/var/www/app:cached
-        depends_on:
-            - mysql
+            - .:/var/www/app:delegated
         networks:
-            - loto_network
+            - dipli
 
 networks:
-    loto_network:
+    dipli:
         external: true
+        name: dipli

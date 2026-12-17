@@ -4,6 +4,8 @@
 
 {% block body %}
 
-    {{ component('search_numbers') }}
+    {{ include('partials/_game_filter.html.twig', {route: 'app_draw_index'}) }}
+
+    {{ component('search_numbers', {country: country, game: game}) }}
 
 {% endblock %}

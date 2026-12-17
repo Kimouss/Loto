@@ -2,13 +2,9 @@
 
 namespace App\Command;
 
-use App\Manager\DrawManager;
-use App\Utils\CsvReader;
 use App\Utils\ImportLotoFile;
-use Doctrine\ORM\EntityManagerInterface;
 use Symfony\Component\Console\Attribute\AsCommand;
 use Symfony\Component\Console\Command\Command;
-use Symfony\Component\Console\Helper\ProgressBar;
 use Symfony\Component\Console\Input\InputArgument;
 use Symfony\Component\Console\Input\InputInterface;
 use Symfony\Component\Console\Output\OutputInterface;
@@ -46,10 +42,10 @@ class ImportCsvCommand extends Command
             $io->note(sprintf('You passed an argument: %s', $filePath));
         }
 
-        $this->importLotoFile->importLotoFile($output, $filePath);
+        $result = $this->importLotoFile->importLotoFile($output, $filePath);
 
         $io->newLine(2);
-        $io->success('File imported');
+        $io->success(sprintf('%d draws read, %d added', $result['read'], $result['inserted']));
 
         return Command::SUCCESS;
     }

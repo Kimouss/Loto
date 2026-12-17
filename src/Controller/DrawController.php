@@ -3,8 +3,10 @@
 namespace App\Controller;
 
 use App\Entity\Draw;
+use App\Enum\Country;
 use App\Form\DrawType;
 use App\Form\NumberSearchType;
+use App\Manager\GameCatalog;
 use App\Repository\DrawRepository;
 use Knp\Component\Pager\PaginatorInterface;
 use Symfony\Bundle\FrameworkBundle\Controller\AbstractController;
@@ -16,18 +18,16 @@ use Symfony\Component\Routing\Annotation\Route;
 class DrawController extends AbstractController
 {
     #[Route('/', name: 'app_draw_index', methods: ['GET'])]
-    public function index(Request $request, DrawRepository $drawRepository, PaginatorInterface $paginator): Response
+    public function index(Request $request, GameCatalog $catalog): Response
     {
-        $query = $drawRepository->getAllQuery();
-
-        $pagination = $paginator->paginate(
-            $query,
-            $request->query->getInt('page', 1),
-            10
-        );
+        [$country, $game] = $catalog->select($request->query->getString('country'), $request->query->getString('game'))
+            ?? throw $this->createNotFoundException('Unknown country or game');
 
         return $this->render('draw/index.html.twig', [
-            'pagination' => $pagination,
+            'country' => $country,
+            'countries' => Country::cases(),
+            'game' => $game,
+            'games' => $country ? $catalog->games($country) : [],
         ]);
     }
 
@@ -67,9 +67,9 @@ class DrawController extends AbstractController
             return $this->redirectToRoute('app_draw_index', [], Response::HTTP_SEE_OTHER);
         }
 
-        return $this->renderForm('draw/new.html.twig', [
+        return $this->render('draw/new.html.twig', [
             'draw' => $draw,
-            'form' => $form,
+            'form' => $form->createView(),
         ]);
     }
 
@@ -93,9 +93,9 @@ class DrawController extends AbstractController
             return $this->redirectToRoute('app_draw_index', [], Response::HTTP_SEE_OTHER);
         }
 
-        return $this->renderForm('draw/edit.html.twig', [
+        return $this->render('draw/edit.html.twig', [
             'draw' => $draw,
-            'form' => $form,
+            'form' => $form->createView(),
         ]);
     }
 

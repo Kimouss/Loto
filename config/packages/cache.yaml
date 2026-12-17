@@ -1,7 +1,8 @@
 framework:
     cache:
         # Unique name of your app: used to compute stable namespaces for cache keys.
-        #prefix_seed: your_vendor_name/app_name
+        # Set, because by default the commands run with --no-debug and the site would not share their cache.
+        prefix_seed: loto
 
         # The "app" cache stores to the filesystem by default.
         # The data in this cache should persist between deploys.
@@ -15,5 +16,12 @@ framework:
         #app: cache.adapter.apcu
 
         # Namespaced pools use the above "app" backend by default
-        #pools:
-            #my.dedicated.cache: null
+        pools:
+            draw_statistics.cache: ~
+
+when@test:
+    framework:
+        cache:
+            pools:
+                draw_statistics.cache:
+                    adapter: cache.adapter.array

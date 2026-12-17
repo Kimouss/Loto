@@ -1,3 +1,4 @@
+import './stimulus_bootstrap.js';
 /*
  * Welcome to your app's main JavaScript file!
  *
@@ -9,61 +10,41 @@
 import './styles/app.scss';
 
 // start the Stimulus application
-import './bootstrap';
+import 'bootstrap';
+import '@fortawesome/fontawesome-free/css/all.min.css';
 
-const $ = require('jquery');
-require('bootstrap');
-require('@fortawesome/fontawesome-free');
+const themeIcons = {
+    dark: 'fa-moon',
+    light: 'fa-sun',
+    auto: 'fa-circle-half-stroke',
+};
 
-$(document).ready(function() {
-    let lotoTheme = localStorage.getItem('loto-theme');
+const setTheme = (theme) => {
+    document.documentElement.setAttribute('data-bs-theme', theme);
+    localStorage.setItem('loto-theme', theme);
 
-    function init() {
-        if (lotoTheme === null) {
-            localStorage.setItem('loto-theme', 'dark')
-            lotoTheme = localStorage.getItem('loto-theme');
-        }
-
-        currentTheme();
+    const currentTheme = document.querySelector('#current_theme');
+    if (currentTheme) {
+        currentTheme.innerHTML = `<i class="fa-solid ${themeIcons[theme]} fa-lg"></i>`;
     }
+};
 
+const theme = localStorage.getItem('loto-theme') || 'dark';
+setTheme(theme);
 
-    $('[data-toggle="popover"]').popover();
+document.querySelectorAll('[id^="loto-theme-"]').forEach((button) => {
+    button.addEventListener('click', () => setTheme(button.dataset.bsThemeValue));
+});
 
-    $('[id*=btncheck_]').on('click', function () {
-        let numbers = '';
-        $('[id*=btncheck_]').each(function () {
-            if (this.checked) {
-                numbers += this.value + '-'
-            }
+document.querySelectorAll('[id^="btncheck_"]').forEach((checkbox) => {
+    checkbox.addEventListener('change', () => {
+        const numbers = Array.from(document.querySelectorAll('[id^="btncheck_"]:checked'))
+            .map(({ value }) => value)
+            .join('-');
 
-        });
-
-        $('#search').val(numbers.slice(0, -1));
+        const search = document.querySelector('#search');
+        if (search) {
+            search.value = numbers;
+        }
     });
-
-    let currentTheme = function() {
-        let $currentTheme = $('#current_theme');
-        if(localStorage.getItem('loto-theme') === 'dark') {
-            $currentTheme.html('<i class="fa-solid fa-moon fa-lg"></i>');
-        }
-        if(localStorage.getItem('loto-theme') === 'light') {
-            $currentTheme.html('<i class="fa-solid fa-sun fa-lg"></i>');
-        }
-        if(localStorage.getItem('loto-theme') === 'auto') {
-            $currentTheme.html('<i class="fa-solid fa-circle-half-stroke fa-lg">');
-        }
-        switchChange();
-    };
-
-    $('[id*=loto-theme-]').on('click', function() {
-        localStorage.setItem('loto-theme', $('#'+$(this)[0].id).data('bsThemeValue'));
-        switchChange();
-    });
-
-    let switchChange = function() {
-        $('html').attr('data-bs-theme', localStorage.getItem('loto-theme'))
-    };
-
-    init();
 });

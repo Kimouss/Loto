@@ -59,6 +59,7 @@ data/
 
 ###> symfony/phpunit-bridge ###
 .phpunit.result.cache
+.phpunit.cache/
 /phpunit.xml
 ###< symfony/phpunit-bridge ###
 
@@ -73,3 +74,10 @@ data/
 npm-debug.log
 yarn-error.log
 ###< symfony/webpack-encore-bundle ###
+
+# Generated Symfony configuration reference
+/config/reference.php
+
+# Local passwords
+/.env.local
+/.env.*.local
