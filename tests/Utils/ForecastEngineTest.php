@@ -50,6 +50,65 @@ class ForecastEngineTest extends TestCase
         self::assertSame(7, $result['ranking'][0]);
     }
 
+    public function testSecondDrawReusesTicketsIncludingWhenMainResultChanges(): void
+    {
+        $engine = new ForecastEngine();
+        $era = ['2020-01-01' => 20];
+        $draws = $this->draws(100, false);
+        $grids = $engine->run($draws, $era, 3)['grids'];
+        $draws[] = ['date' => '2020-01-02', 'balls' => $grids[0]['numbers'], 'second' => $grids[9]['numbers']];
+        $result = $engine->run($draws, $era, 3);
+        self::assertSame(1, $result['evaluation']['tested']);
+        self::assertEquals(3, $result['methods']['combined']['hits']);
+        self::assertEquals(3, $result['second']['best']);
+        $draws[100]['balls'] = $grids[4]['numbers'];
+        self::assertSame($result['second'], $engine->run($draws, $era, 3)['second']);
+    }
+
+    public function testWeightsAreNormalisedAndUpdatedOnlyAfterEvaluation(): void
+    {
+        $data = $this->draws(600, true);
+        $engine = new ForecastEngine();
+        $era = ['2020-01-01' => 20];
+        $result = $engine->run($data, $era, 3);
+        self::assertEqualsWithDelta(1, array_sum(array_column($result['methods'], 'weight')), 1e-10);
+        self::assertGreaterThan($result['methods']['overdue']['weight'], $result['methods']['frequency']['weight']);
+        self::assertSame(99, $result['methods']['last500']['tested']);
+        self::assertSame(500, array_sum($result['evaluation']['histogram']));
+        self::assertSame($result, $engine->run($data, $era, 3));
+    }
+
+    public function testFutureAndOngoingWorldMonthsAreNeverUsed(): void
+    {
+        $engine = new ForecastEngine();
+        $data = $this->draws(200, false);
+        $era = ['2020-01-01' => 20];
+        $month = [20 => [900, 0.0, 1.0]];
+        $world = [20 => ['2020-01' => $month, '2020-02' => $month]];
+        self::assertSame($engine->run($data, $era, 3, [20 => []]), $engine->run($data, $era, 3, $world));
+    }
+
+    public function testChangingBonusPoolResetsOnlyBonusLearning(): void
+    {
+        $draws = $this->draws(250, false);
+        foreach ($draws as $i => &$row) {
+            $row['date'] = $i < 110 ? '2020-01-01' : '2020-02-01';
+            $row['bonus'] = [$i < 110 ? 1 : 6];
+        }
+        $result = (new ForecastEngine())->run($draws, ['2020-01-01' => 20], 3, null, [
+            'pick' => 1, 'eras' => ['2020-01-01' => 5, '2020-02-01' => 6],
+        ]);
+        self::assertSame(150, $result['methods']['combined']['tested']);
+        self::assertSame(40, $result['bonus_methods']['combined']['tested']);
+        self::assertSame([6], $result['grids'][0]['bonus']);
+    }
+
+    public function testDuplicateBallIsRejected(): void
+    {
+        $this->expectException(\UnexpectedValueException::class);
+        (new ForecastEngine())->run([['date' => '2020-01-01', 'balls' => [1, 2, 2]]], ['2020-01-01' => 20], 3);
+    }
+
     private function draws(int $number, bool $loaded): array
     {
         $random = new \Random\Randomizer(new \Random\Engine\Mt19937(42));

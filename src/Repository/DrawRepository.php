@@ -82,11 +82,11 @@ class DrawRepository extends ServiceEntityRepository
      *
      * @param list<int> $limits
      *
-     * @return array{draws: int, limits: array<int, array<string, array<int, array{int, float, float}>>>} see BallStatistics::monthly()
+     * @return array{draws: int, signals: array, limits: array<int, array<string, array<int, array{int, float, float}>>>} see BallStatistics::monthly()
      */
     public function worldByMonth(array $limits): array
     {
-        $world = $this->withMemory(fn () => $this->statistics->monthly($this->countWorldByMonth(), false, $limits));
+        $world = $this->withMemory(fn () => $this->statistics->monthly($this->countWorldByMonth(), false, $limits, true));
         foreach ($world['limits'] as $limit => $months) {
             $item = $this->statisticsCache->getItem($this->statisticsKey(null, null, $limit));
             $this->statisticsCache->save($item->set($this->statistics->summarize($months)));
@@ -95,39 +95,38 @@ class DrawRepository extends ServiceEntityRepository
         return $world;
     }
 
-    /**
-     * Every draw of French games in chronological order, second draws included.
-     *
-     * @param list<string> $games
-     *
-     * @return iterable<array{date: string, balls: list<int>}>
-     */
-    public function iterateFrenchDraws(array $games): iterable
+    /** Main, optional bonus and second draw must be predicted at the same instant. */
+    public function iterateFrenchDraws(Game $game, string $since, ?string $afterSlot = null): iterable
     {
-        return $this->iterateNumbers(
-            <<<'SQL'
-                SELECT period, slot, 1 AS rank, balls FROM draw WHERE country = :country AND game IN (:games)
-                UNION ALL
-                SELECT period, slot, 2, (extras->'second_tirage')::jsonb FROM draw
-                WHERE country = :country AND game IN (:games) AND extras->'second_tirage' IS NOT NULL
-                ORDER BY period, slot, rank
-                SQL,
-            $games
+        $columns = match ($game) {
+            Game::EuroMillions => "extras->'etoiles' AS bonus",
+            Game::EuroDreams => "extras->>'numero_dream' AS single",
+            Game::Loto, Game::SuperLoto, Game::GrandLoto, Game::LotoNoel => "lucky_ball AS single, extras->'second_tirage' AS second",
+            default => 'NULL AS single',
+        };
+        $parameters = ['country' => Country::France->value, 'game' => $game->value, 'since' => $since];
+        $condition = 'period >= :since';
+        $limit = '';
+        if ($afterSlot !== null) {
+            $condition = '(period, slot) > (:since, :slot)';
+            $parameters['slot'] = $afterSlot;
+            $limit = 'LIMIT 1';
+        }
+        $rows = $this->getEntityManager()->getConnection()->iterateAssociative(
+            "SELECT period, slot, balls, $columns FROM draw
+             WHERE country = :country AND game = :game AND $condition
+             ORDER BY period, slot $limit",
+            $parameters
         );
-    }
-
-    /**
-     * @param list<string> $games
-     * @param string       $column SQL giving the bonus numbers of a draw as a JSON list
-     *
-     * @return iterable<array{date: string, balls: list<int>}>
-     */
-    public function iterateFrenchBonuses(array $games, string $column): iterable
-    {
-        return $this->iterateNumbers(
-            "SELECT period, $column AS balls FROM draw WHERE country = :country AND game IN (:games) AND $column IS NOT NULL ORDER BY period, slot",
-            $games
-        );
+        foreach ($rows as $row) {
+            yield [
+                'date' => $row['period'],
+                'slot' => $row['slot'],
+                'balls' => json_decode($row['balls'], true, flags: JSON_THROW_ON_ERROR),
+                'bonus' => isset($row['single']) ? [(int) $row['single']] : json_decode($row['bonus'] ?? '[]', true, flags: JSON_THROW_ON_ERROR),
+                'second' => json_decode($row['second'] ?? '[]', true, flags: JSON_THROW_ON_ERROR),
+            ];
+        }
     }
 
     /**
@@ -162,18 +161,6 @@ class DrawRepository extends ServiceEntityRepository
 
             return $compute();
         });
-    }
-
-    private function iterateNumbers(string $sql, array $games): iterable
-    {
-        $rows = $this->getEntityManager()->getConnection()->iterateAssociative(
-            $sql,
-            ['country' => Country::France->value, 'games' => $games],
-            ['games' => ArrayParameterType::STRING]
-        );
-        foreach ($rows as $row) {
-            yield ['date' => $row['period'], 'balls' => json_decode($row['balls'], true, flags: JSON_THROW_ON_ERROR)];
-        }
     }
 
     private function countByMonth(Country $country, ?string $game): iterable
@@ -241,6 +228,31 @@ class DrawRepository extends ServiceEntityRepository
             'SELECT DISTINCT game FROM draw WHERE country = :country AND game IS NOT NULL ORDER BY game',
             ['country' => $country->value]
         );
+    }
+
+    /**
+     * The current Amigo file contains hundreds of thousands of existing draws.
+     * Filter exact identities in batches before allocating new sequence values.
+     */
+    public function withoutKnownFrenchDraws(array $draws): array
+    {
+        if (!$draws) {
+            return [];
+        }
+        $rows = $this->getEntityManager()->getConnection()->iterateAssociative(
+            'SELECT period, slot FROM draw WHERE country = :country AND game = :game AND period IN (:periods)',
+            [
+                'country' => Country::France->value, 'game' => $draws[0]['game'],
+                'periods' => array_values(array_unique(array_column($draws, 'period'))),
+            ],
+            ['periods' => ArrayParameterType::STRING]
+        );
+        $known = [];
+        foreach ($rows as $row) {
+            $known[$row['period']][$row['slot']] = true;
+        }
+
+        return array_values(array_filter($draws, static fn ($row) => !isset($known[$row['period']][$row['slot']])));
     }
 
     /**

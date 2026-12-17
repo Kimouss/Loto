@@ -81,3 +81,6 @@ yarn-error.log
 # Local passwords
 /.env.local
 /.env.*.local
+
+# Local FDJ refresh, separate from the bundled historical snapshots
+/archive/fdj_latest/

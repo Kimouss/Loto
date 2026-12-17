@@ -90,3 +90,47 @@
   right: 15%;
   animation-delay: 0.3s;
 }
+
+.forecast-lines {
+  font-variant-numeric: tabular-nums;
+  padding: 0;
+  list-style: none;
+
+  li {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: clamp(.2rem, .7vw, .65rem);
+    padding: .36rem .45rem;
+    border-bottom: 1px solid var(--bs-border-color);
+
+    &:first-child {
+      background: var(--bs-primary-bg-subtle);
+      border-radius: .55rem;
+    }
+  }
+
+  .line-index {
+    color: var(--bs-secondary-color);
+    font-size: .82rem;
+    margin-right: .4rem;
+  }
+
+  .ball {
+    display: inline-grid;
+    place-items: center;
+    width: clamp(1.3rem, 5.7vw, 2rem);
+    aspect-ratio: 1;
+    border-radius: 50%;
+    font-size: clamp(.75rem, 3vw, .95rem);
+    font-weight: 600;
+    background: var(--bs-body-bg);
+    border: 1px solid var(--bs-secondary-border-subtle);
+
+    &.bonus {
+      background: #ffda65;
+      border-color: #e8ba29;
+      color: #382901;
+    }
+  }
+}

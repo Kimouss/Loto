@@ -1,0 +1,108 @@
+{% set active = forecasts[selected] is defined ? selected : forecasts|keys|first %}
+<section id="forecast" class="card mt-4">
+    <div class="card-body">
+        <div class="d-flex flex-wrap gap-2 justify-content-between align-items-center mb-3">
+            <h1 class="h4 mb-0">Grilles du prochain tirage</h1>
+            <a class="btn btn-sm btn-primary" href="{{ path('forecasts_csv') }}" download>Tous les jeux en CSV</a>
+        </div>
+        <div class="nav nav-tabs mb-3" role="tablist" aria-label="Jeu à afficher">
+            {% for name, f in forecasts %}
+                <button class="nav-link {{ active == name ? 'active' }}" type="button" role="tab"
+                        id="tab-{{ name }}" data-bs-toggle="tab" data-bs-target="#panel-{{ name }}"
+                        aria-controls="panel-{{ name }}" aria-selected="{{ active == name ? 'true' : 'false' }}">
+                    {{ f.label }}
+                </button>
+            {% endfor %}
+        </div>
+        <div class="tab-content">
+            {% for name, f in forecasts %}
+                <div id="panel-{{ name }}" class="tab-pane {{ active == name ? 'active' }}" role="tabpanel" aria-labelledby="tab-{{ name }}">
+                    <div class="row g-4">
+                        <div class="col-lg-7">
+                            <div class="d-flex flex-wrap gap-2 align-items-center justify-content-between mb-3">
+                                <div>
+                                    <h2 class="h5 mb-1">{{ f.label }} · {{ f.grids|length }} grilles</h2>
+                                    <small class="text-body-secondary">
+                                        {{ f.date ? 'Date estimée le ' ~ f.date|date('d/m/Y') : 'Édition spéciale · date à confirmer' }}
+                                        {% if f.bonus_label %} · <span class="text-warning-emphasis">{{ f.bonus_label }} en jaune</span>{% endif %}
+                                    </small>
+                                </div>
+                                <a class="btn btn-sm btn-outline-primary" href="{{ path('forecast_csv', {game: name}) }}" download>
+                                    <i class="fa-solid fa-download me-1" aria-hidden="true"></i> Télécharger le CSV
+                                </a>
+                            </div>
+                            <ol class="forecast-lines" id="grids-{{ name }}">
+                                {% for grid in f.grids %}
+                                    <li>
+                                        <span class="line-index">{{ '%02d'|format(loop.index) }}</span>
+                                        {% for ball in grid.numbers %}<span class="ball">{{ ball }}</span>{% endfor %}
+                                        {% for ball in grid.bonus %}<span class="ball bonus" title="{{ f.bonus_label }}">{{ ball }}</span>{% endfor %}
+                                    </li>
+                                {% endfor %}
+                            </ol>
+                            <small class="text-body-secondary">
+                                La première grille suit le classement. Les suivantes diversifient les paires.
+                                Pour une grille complète, 1 sur {{ f.odds|number_format(0, ',', ' ') }}.
+                            </small>
+                        </div>
+                        <div class="col-lg-5">
+                            <div class="bg-body-tertiary rounded-3 p-3 mb-3">
+                                <h3 class="h6">Couverture des {{ f.grids|length }} grilles</h3>
+                                {% if f.coverage is defined %}
+                                    <div class="d-flex gap-4 flex-wrap">
+                                        <div><strong class="fs-4">{{ f.coverage.numbers }}/{{ f.range }}</strong><br>numéros</div>
+                                        <div><strong class="fs-4">{{ f.coverage.pairs }}</strong><br>paires distinctes</div>
+                                        <div><strong class="fs-4">{{ f.coverage.overlap }}</strong><br>en commun au plus</div>
+                                    </div>
+                                {% endif %}
+                            </div>
+                            <h3 class="h6">Évaluation sur les archives</h3>
+                            <p class="small text-body-secondary">
+                                {{ f.draws|number_format(0, ',', ' ') }} tirages jusqu’au {{ f.last|date('d/m/Y') }}
+                                {% if f.slot|default('') %} · {{ f.slot }}{% endif %}
+                            </p>
+                            {% if f.evaluation|default([]) %}
+                                {{ include('dashboard/_replay.html.twig', {result: f.evaluation, second: f.second, bonus: f.bonus_label}, with_context = false) }}
+                            {% else %}
+                                <p>Les poids initiaux restent en place pendant les 100 premiers tirages du jeu. L’évaluation commence au 101ᵉ.</p>
+                            {% endif %}
+                        </div>
+                    </div>
+                    {% if f.methods %}
+                        <details class="border-top mt-3 pt-3">
+                            <summary>Comparer les méthodes et leurs poids actuels</summary>
+                            {{ include('dashboard/_methods.html.twig', {methods: f.methods, title: 'Numéros principaux'}, with_context = false) }}
+                            {% if f.bonus_methods|default([]) %}
+                                {{ include('dashboard/_methods.html.twig', {methods: f.bonus_methods, title: f.bonus_label}, with_context = false) }}
+                            {% endif %}
+                        </details>
+                    {% endif %}
+                    <details class="border-top mt-3 pt-3">
+                        <summary>Historique des grilles enregistrées</summary>
+                        {% for snapshot in f.history %}
+                            {% set outcome = snapshot.outcome %}
+                            <details class="ms-3 mt-2">
+                                <summary>
+                                    Après le {{ snapshot.period|date('d/m/Y') }} {{ snapshot.slot }} ·
+                                    {% if outcome %}
+                                        {{ outcome.date|date('d/m/Y') }} {{ outcome.slot }} · grille {{ outcome.best.index }} · {{ outcome.best.hits }} bons numéros
+                                        {% if outcome.bonus %} + {{ outcome.best.bonus }} en bonus{% endif %}
+                                    {% else %}en attente du résultat suivant{% endif %}
+                                </summary>
+                                {% if outcome %}
+                                    <p class="mb-1">Tirage du {{ outcome.date|date('d/m/Y') }} · {{ outcome.balls|join(' – ') }}{% if outcome.bonus %} + {{ outcome.bonus|join(' – ') }}{% endif %}</p>
+                                    {% if outcome.second %}<p>Second tirage · {{ outcome.second|join(' – ') }} · grille {{ outcome.second_best.index }} · {{ outcome.second_best.hits }} bons numéros</p>{% endif %}
+                                {% endif %}
+                                <ol>
+                                    {% for line in snapshot.grids %}
+                                        <li>{{ line.numbers|join(' – ') }}{% if line.bonus %} + {{ line.bonus|join(' – ') }}{% endif %}</li>
+                                    {% endfor %}
+                                </ol>
+                            </details>
+                        {% else %}<p>En attente du prochain calcul.</p>{% endfor %}
+                    </details>
+                </div>
+            {% endfor %}
+        </div>
+    </div>
+</section>

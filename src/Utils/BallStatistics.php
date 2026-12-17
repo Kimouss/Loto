@@ -33,16 +33,21 @@ class BallStatistics
      *                                                                                                   the draws of a month are the sum over its balls
      * @param list<int>                                                                           $limits
      *
-     * @return array{draws: int, limits: array<int, array<string, array<int, array{int, float, float}>>>} by limit, month and number:
+     * @return array{draws: int, signals: array, limits: array<int, array<string, array<int, array{int, float, float}>>>} by limit, month and number:
      *                                                                                                  count, expected count and variance
      */
-    public function monthly(iterable $rows, bool $withDigitGames, array $limits): array
+    public function monthly(iterable $rows, bool $withDigitGames, array $limits, bool $forecast = false): array
     {
         $result = array_fill_keys($limits, []);
+        $signals = $forecast ? $result : [];
         $draws = 0.0;
         $source = null;
         $months = [];
-        $addSource = function () use (&$result, &$draws, &$months, $withDigitGames): void {
+        $addSource = function () use (&$result, &$draws, &$months, &$signals, &$source, $withDigitGames): void {
+            if ($signals && $source !== null && !str_starts_with($source, 'france/')
+                && !in_array(explode('/', $source, 2)[1] ?? '', ['euromillions', 'eurodreams'], true)) {
+                $this->addForecastMonths($signals, $months);
+            }
             $balls = [];
             foreach ($months as $month) {
                 $balls += $month['counts'];
@@ -70,7 +75,11 @@ class BallStatistics
             ksort($totals, SORT_STRING);
         }
 
-        return ['draws' => (int) round($draws), 'limits' => $result];
+        foreach ($signals as &$series) {
+            ksort($series, SORT_STRING);
+        }
+
+        return ['draws' => (int) round($draws), 'limits' => $result, 'signals' => $signals];
     }
 
     /**
@@ -98,6 +107,40 @@ class BallStatistics
             'deviation' => 100 * ($total[0] - $total[1]) / $total[1],
             'score' => $total[2] > 1e-9 ? ($total[0] - $total[1]) / sqrt($total[2]) : 0.0,
         ], $totals);
+    }
+
+    /**
+     * Only information available at each month end. A new maximum never revises earlier months.
+     * Ignore undated weeks, digits and shared French games. The descriptive tables above can
+     * still infer rule changes retrospectively, independently of this series.
+     */
+    private function addForecastMonths(array &$signals, array $months): void
+    {
+        $maximum = 0;
+        foreach ($months as $month => $data) {
+            if (!preg_match('/^\d{4}-(0[1-9]|1[0-2])$/D', $month)) {
+                continue;
+            }
+            $maximum = max($maximum, max(array_keys($data['counts'])));
+            if ($maximum < 10 || isset($data['counts'][0])) {
+                continue;
+            }
+            foreach ($signals as $limit => &$series) {
+                $size = min($limit, $maximum);
+                $total = 0;
+                for ($i = 1; $i <= $size; $i++) {
+                    $total += $data['counts'][$i] ?? 0;
+                }
+                $expected = $total / $size;
+                $variance = $expected * max(0, 1 - $expected / $data['draws']);
+                for ($i = 1; $i <= $size; $i++) {
+                    $series[$month][$i] ??= [0, 0.0, 0.0];
+                    $series[$month][$i][0] += $data['counts'][$i] ?? 0;
+                    $series[$month][$i][1] += $expected;
+                    $series[$month][$i][2] += $variance;
+                }
+            }
+        }
     }
 
     private function addSource(array &$totals, array $months, int $limit, bool $isDigitGame): void

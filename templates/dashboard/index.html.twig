@@ -1,101 +1,12 @@
 {% extends 'base.html.twig' %}
 
-{% block title %}Hello DashboardController!{% endblock %}
+{% block title %}Grilles et statistiques{% endblock %}
 
 {% block body %}
     {{ include('partials/_game_filter.html.twig', {route: 'app_dashboard'}) }}
 
     {% if forecasts %}
-        {% set method_labels = {
-            combined: 'Ensemble des méthodes (retenu)',
-            frequency: 'Les plus sortis du jeu',
-            recent: 'Les plus sortis des 100 derniers tirages',
-            overdue: 'Les plus en retard',
-            following: 'Ceux qui suivent le dernier tirage',
-            world: 'Les plus sortis du monde',
-        } %}
-        <div id="forecast" class="card mt-3">
-            <div class="card-header">Estimation du prochain tirage de chaque jeu FDJ</div>
-            <div class="card-body">
-                <div class="table-responsive">
-                    <table class="table mb-2">
-                        <thead>
-                            <tr><th>Jeu</th><th>Prochain tirage</th><th>Meilleure grille</th><th>Chances de tout trouver</th><th>Tirages étudiés</th><th>Bons numéros par grille</th></tr>
-                        </thead>
-                        <tbody>
-                            {% for forecast in forecasts %}
-                                <tr>
-                                    <td>{{ forecast.label }}<br><small class="text-body-secondary">de 1 à {{ forecast.range }}</small></td>
-                                    <td>{{ forecast.date ? forecast.date|date('d/m/Y') : '' }}</td>
-                                    <td>
-                                        <strong>{{ forecast.numbers|join(' - ') }}</strong>
-                                        {% if forecast.bonus %}<br>{{ forecast.bonus_label }} : <strong>{{ forecast.bonus|join(' - ') }}</strong>{% endif %}
-                                    </td>
-                                    <td>1 sur {{ forecast.odds|number_format(0, ',', ' ') }}</td>
-                                    <td>{{ forecast.draws|number_format(0, ',', ' ') }} du jeu<br><small class="text-body-secondary">{{ forecast.world_draws|number_format(0, ',', ' ') }} dans le monde</small></td>
-                                    <td>
-                                        {% if forecast.methods.combined is defined %}
-                                            {{ forecast.methods.combined.hits|number_format(3, ',', ' ') }}<br>
-                                            <small class="text-body-secondary">hasard : {{ forecast.methods.combined.chance|number_format(3, ',', ' ') }}</small>
-                                        {% endif %}
-                                    </td>
-                                </tr>
-                            {% endfor %}
-                        </tbody>
-                    </table>
-                </div>
-                <h2 class="h6 mt-4">{{ forecasts|first.grids|length }} grilles par jeu</h2>
-                <div class="row row-cols-1 row-cols-md-2 row-cols-xl-3 g-3 mb-3">
-                    {% for forecast in forecasts %}
-                        <div class="col">
-                            <div class="border rounded p-3 h-100">
-                                <strong>{{ references[forecast.game].label }}</strong>
-                                <small class="text-body-secondary">{{ forecast.date ? forecast.date|date('d/m/Y') : '' }}</small>
-                                <ol id="grids-{{ forecast.game }}" class="mt-2 mb-2">
-                                    {% for grid in forecast.grids %}
-                                        <li>
-                                            {{ grid.numbers|join(' - ') }}
-                                            {% if grid.bonus %}<span class="badge text-bg-secondary" title="{{ forecast.bonus_label }}">{{ grid.bonus|join(' - ') }}</span>{% endif %}
-                                        </li>
-                                    {% endfor %}
-                                </ol>
-                                <small class="text-body-secondary">
-                                    {% if forecast.bonus %}En gris : {{ forecast.bonus_label }}.{% endif %}
-                                    Les {{ forecast.grids|length }} grilles jouées : 1 chance sur {{ (forecast.odds / forecast.grids|length)|number_format(0, ',', ' ') }} de tout trouver.
-                                </small>
-                            </div>
-                        </div>
-                    {% endfor %}
-                </div>
-                <details class="mb-2">
-                    <summary>Résultat de chaque méthode, rejouée sur tous les tirages passés</summary>
-                    <div class="table-responsive">
-                        <table class="table table-sm mt-2">
-                            <thead><tr><th>Jeu</th><th>Méthode</th><th>Tirages rejoués</th><th>Bons numéros</th><th>Hasard</th><th>Score</th></tr></thead>
-                            <tbody>
-                                {% for forecast in forecasts %}
-                                    {% for name, label in method_labels|filter((label, name) => forecast.methods[name] is defined) %}
-                                        {% set method = forecast.methods[name] %}
-                                        <tr>
-                                            <td>{{ references[forecast.game].label }}</td>
-                                            <td>{{ label }}</td>
-                                            <td>{{ method.tested|number_format(0, ',', ' ') }}</td>
-                                            <td>{{ method.hits|number_format(4, ',', ' ') }}</td>
-                                            <td>{{ method.chance|number_format(4, ',', ' ') }}</td>
-                                            <td>{{ method.score|number_format(2, ',', ' ') }}</td>
-                                        </tr>
-                                    {% endfor %}
-                                {% endfor %}
-                            </tbody>
-                        </table>
-                    </div>
-                </details>
-                <small class="text-body-secondary">
-                    Chaque tirage est indépendant : ces grilles ont exactement les mêmes chances que n’importe quelle autre.
-                    Un score entre -2 et 2 veut dire que la méthode ne fait pas mieux que le hasard.
-                </small>
-            </div>
-        </div>
+        {{ include('dashboard/_forecasts.html.twig', {forecasts: forecasts, selected: game ?? 'loto'}, with_context = false) }}
     {% endif %}
 
     {% if not country %}

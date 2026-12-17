@@ -3,61 +3,46 @@
 namespace App\Manager;
 
 use App\Entity\Forecast;
+use App\Entity\ForecastSnapshot;
 use App\Enum\Game;
 use App\Repository\DrawRepository;
 use App\Utils\ForecastEngine;
+use App\Utils\GridEvaluation;
 use App\Utils\GridPicker;
 use Doctrine\ORM\EntityManagerInterface;
 
-/**
- * Forecasts the next draw of every French game. It has no better chance than any other grid: see ForecastEngine.
- */
 class ForecastManager
 {
-    /**
-     * games: those sharing the same rules, studied together
-     * eras: highest number, by first day (read in the FDJ files)
-     * pick: numbers on a grid, drawn: numbers drawn under the current rules
-     * daily: several draws a day, so that one may remain on the last day known
-     */
+    private const LOTO = [
+        'eras' => ['2008-10-06' => 49], 'pick' => 5, 'drawn' => 5,
+        'bonus' => ['label' => 'Numéro Chance', 'eras' => ['2008-10-06' => 10], 'pick' => 1],
+    ];
+
+    /** Only the current main format is comparable. Bonus pools can change independently. */
     private const RULES = [
-        Game::Loto->value => [
-            'games' => [Game::Loto, Game::SuperLoto, Game::GrandLoto, Game::LotoNoel],
-            'eras' => ['1976-01-01' => 49], 'pick' => 5, 'drawn' => 5, 'daily' => false,
-            'bonus' => ['label' => 'Numéro Chance', 'column' => 'CASE WHEN lucky_ball IS NOT NULL THEN jsonb_build_array(lucky_ball) END', 'eras' => ['2008-10-06' => 10], 'pick' => 1],
-        ],
+        Game::Loto->value => self::LOTO,
+        Game::SuperLoto->value => self::LOTO + ['special' => true],
+        Game::GrandLoto->value => self::LOTO + ['special' => true],
+        Game::LotoNoel->value => self::LOTO + ['special' => true],
         Game::EuroMillions->value => [
-            'games' => [Game::EuroMillions],
-            'eras' => ['2004-01-01' => 50], 'pick' => 5, 'drawn' => 5, 'daily' => false,
-            'bonus' => ['label' => 'Étoiles', 'column' => "(extras->'etoiles')::jsonb", 'eras' => ['2004-01-01' => 9, '2011-05-10' => 11, '2016-09-27' => 12], 'pick' => 2],
+            'eras' => ['2004-01-01' => 50], 'pick' => 5, 'drawn' => 5,
+            'bonus' => ['label' => 'Étoiles', 'eras' => ['2004-01-01' => 9, '2011-05-10' => 11, '2016-09-27' => 12], 'pick' => 2],
         ],
         Game::EuroDreams->value => [
-            'games' => [Game::EuroDreams],
-            'eras' => ['2023-01-01' => 40], 'pick' => 6, 'drawn' => 6, 'daily' => false,
-            'bonus' => ['label' => 'Numéro Dream', 'column' => "CASE WHEN extras->>'numero_dream' IS NOT NULL THEN jsonb_build_array((extras->>'numero_dream')::int) END", 'eras' => ['2023-01-01' => 5], 'pick' => 1],
+            'eras' => ['2023-01-01' => 40], 'pick' => 6, 'drawn' => 6,
+            'bonus' => ['label' => 'Numéro Dream', 'eras' => ['2023-01-01' => 5], 'pick' => 1],
         ],
-        Game::Keno->value => [
-            'games' => [Game::Keno],
-            'eras' => ['1993-01-01' => 70, '2025-11-03' => 56], 'pick' => 10, 'drawn' => 16, 'daily' => false,
-        ],
-        Game::Amigo->value => [
-            'games' => [Game::Amigo],
-            'eras' => ['2011-01-01' => 28], 'pick' => 7, 'drawn' => 7, 'daily' => true,
-        ],
-        // Its letter is given at random to the player: nothing to forecast.
-        Game::Crescendo->value => [
-            'games' => [Game::Crescendo],
-            'eras' => ['2025-01-01' => 25], 'pick' => 10, 'drawn' => 10, 'daily' => false,
-        ],
+        Game::Keno->value => ['eras' => ['2025-11-03' => 56], 'pick' => 10, 'drawn' => 16],
+        Game::Crescendo->value => ['eras' => ['2025-01-01' => 25], 'pick' => 10, 'drawn' => 10],
+        Game::Amigo->value => ['eras' => ['2011-01-01' => 28], 'pick' => 7, 'drawn' => 7, 'daily' => true],
     ];
     /** Enough to see every weekday of the game. */
     private const RECENT_DAYS = 10;
-    private const GRIDS = 10;
 
     public function __construct(
         private readonly DrawRepository $drawRepository,
         private readonly ForecastEngine $engine,
-        private readonly GridPicker $gridPicker,
+        private readonly GridPicker $picker,
         private readonly EntityManagerInterface $entityManager,
     )
     {
@@ -68,57 +53,71 @@ class ForecastManager
      */
     public function references(): array
     {
-        return array_map(static fn (array $rules) => [
-            'label' => $rules['games'][0]->label(),
-            'range' => end($rules['eras']),
-        ], self::RULES);
+        $references = [];
+        foreach (self::RULES as $name => $rules) {
+            if (!isset($rules['special'])) {
+                $references[$name] = ['label' => Game::from($name)->label(), 'range' => end($rules['eras'])];
+            }
+        }
+
+        return $references;
     }
 
     public function computeAll(?callable $log = null): void
     {
         $log ??= static fn (string $message) => null;
-
-        $ranges = array_values(array_unique(array_merge(...array_map(static fn (array $rules) => array_values($rules['eras']), array_values(self::RULES)))));
+        $ranges = array_unique(array_column($this->references(), 'range'));
         $world = $this->drawRepository->worldByMonth($ranges);
         $log(sprintf('%d draws of the world read', $world['draws']));
-
         foreach (self::RULES as $name => $rules) {
-            $games = array_map(static fn (Game $game) => $game->value, $rules['games']);
+            $game = Game::from($name);
+            $range = end($rules['eras']);
             $result = $this->engine->run(
-                $this->drawRepository->iterateFrenchDraws($games),
-                $rules['eras'],
-                $rules['pick'],
-                array_intersect_key($world['limits'], array_flip($rules['eras']))
+                $this->drawRepository->iterateFrenchDraws($game, array_key_first($rules['eras'])),
+                $rules['eras'], $rules['pick'], [$range => $world['signals'][$range]], $rules['bonus'] ?? null
             );
             $result['world_draws'] = $world['draws'];
-            $grids = $this->gridPicker->pick($result['ranking'], $rules['pick'], self::GRIDS);
-            $bonuses = [];
-            if (isset($rules['bonus'])) {
-                $bonus = $this->engine->run(
-                    $this->drawRepository->iterateFrenchBonuses($games, $rules['bonus']['column']),
-                    $rules['bonus']['eras'],
-                    $rules['bonus']['pick']
-                );
-                if ($bonus['draws'] > 0) {
-                    $bonuses = $this->gridPicker->pick($bonus['ranking'], $rules['bonus']['pick'], self::GRIDS);
-                }
+            if ($result['evaluation'] ?? []) {
+                $design = $this->picker->design($range, $rules['pick'], count($result['grids']));
+                $control = GridEvaluation::control($design, $range, $rules['drawn']);
+                $result['evaluation']['control'] = $control + [
+                    'margin' => 1.96 * sqrt($control['variance'] * (1 / $control['trials'] + 1 / $result['evaluation']['tested'])),
+                ];
             }
-            $result['grids'] = array_map(
-                static fn (array $numbers, int $index) => ['numbers' => $numbers, 'bonus' => $bonuses[$index] ?? []],
-                $grids,
-                array_keys($grids)
-            );
-
             $forecast = $this->entityManager->find(Forecast::class, $name);
-            if ($forecast) {
-                $this->entityManager->remove($forecast);
-                $this->entityManager->flush();
-            }
             if ($result['draws'] > 0) {
-                $this->entityManager->persist(new Forecast($name, $result));
-                $this->entityManager->flush();
-                $log(sprintf('%s: %d draws replayed', $name, $result['draws']));
+                $this->record($game, $result);
+                if ($forecast) {
+                    $forecast->update($result);
+                } else {
+                    $this->entityManager->persist(new Forecast($name, $result));
+                }
+            } elseif ($forecast) {
+                $this->entityManager->remove($forecast);
             }
+            $log(sprintf('%s: %d draws, %d evaluated', $name, $result['draws'], $result['evaluation']['tested'] ?? 0));
+        }
+        // Publish all games and their checkpoints in one transaction.
+        $this->entityManager->flush();
+    }
+
+    private function record(Game $game, array $result): void
+    {
+        $history = $this->entityManager->getRepository(ForecastSnapshot::class);
+        $key = ['game' => $game->value, 'period' => $result['last'], 'slot' => $result['slot']];
+        foreach ($history->findBy(['game' => $game->value, 'outcome' => null]) as $snapshot) {
+            if ([$snapshot->getPeriod(), $snapshot->getSlot()] >= [$result['last'], $result['slot']]) {
+                continue;
+            }
+            foreach ($this->drawRepository->iterateFrenchDraws($game, $snapshot->getPeriod(), $snapshot->getSlot()) as $next) {
+                $snapshot->settle($next + [
+                    'best' => GridEvaluation::compare($snapshot->getGrids(), $next['balls'], $next['bonus']),
+                    'second_best' => $next['second'] ? GridEvaluation::compare($snapshot->getGrids(), $next['second'], []) : null,
+                ]);
+            }
+        }
+        if (!$history->find($key)) {
+            $this->entityManager->persist(new ForecastSnapshot($game->value, $result['last'], $result['slot'], $result['grids']));
         }
     }
 
@@ -131,17 +130,21 @@ class ForecastManager
         foreach ($this->entityManager->getRepository(Forecast::class)->findAll() as $forecast) {
             $rules = self::RULES[$forecast->getGame()];
             $game = Game::from($forecast->getGame());
-            $days = $this->drawRepository->findLastDays($game, self::RECENT_DAYS);
+            $days = isset($rules['special']) ? [] : $this->drawRepository->findLastDays($game, self::RECENT_DAYS);
+            $history = $this->entityManager->getRepository(ForecastSnapshot::class)->findBy(
+                ['game' => $game->value], ['period' => 'DESC', 'slot' => 'DESC'], 6
+            );
             $forecasts[$game->value] = array_merge([
                 'game' => $game->value,
-                'label' => implode(', ', array_map(static fn (Game $game) => $game->label(), $rules['games'])),
-                'date' => $days ? $this->nextDate($days, $today, $rules['daily']) : null,
+                'label' => $game->label(),
+                'history' => $history,
+                'date' => $days ? $this->nextDate($days, $today, $rules['daily'] ?? false) : null,
                 'bonus_label' => $rules['bonus']['label'] ?? null,
                 'odds' => $this->odds($rules),
                 'range' => end($rules['eras']),
             ], $forecast->getResult(), $forecast->getResult()['grids'][0]);
         }
-        uasort($forecasts, static fn (array $a, array $b) => $a['date'] <=> $b['date']);
+        uasort($forecasts, static fn (array $a, array $b) => ($a['date'] === null) <=> ($b['date'] === null) ?: $a['date'] <=> $b['date'] ?: $a['label'] <=> $b['label']);
 
         return $forecasts;
     }
@@ -165,21 +168,12 @@ class ForecastManager
      */
     private function odds(array $rules): int
     {
-        $odds = intdiv($this->combinations($rules['pick'], end($rules['eras'])), $this->combinations($rules['pick'], $rules['drawn']));
+        $odds = GridEvaluation::combinations(end($rules['eras']), $rules['pick'])
+            / GridEvaluation::combinations($rules['drawn'], $rules['pick']);
         if (isset($rules['bonus'])) {
-            $odds *= $this->combinations($rules['bonus']['pick'], end($rules['bonus']['eras']));
+            $odds *= GridEvaluation::combinations(end($rules['bonus']['eras']), $rules['bonus']['pick']);
         }
 
-        return $odds;
-    }
-
-    private function combinations(int $drawn, int $size): int
-    {
-        $result = 1;
-        for ($i = 1; $i <= $drawn; $i++) {
-            $result = intdiv($result * ($size - $drawn + $i), $i);
-        }
-
-        return $result;
+        return (int) round($odds);
     }
 }

@@ -3,6 +3,7 @@
 namespace App\Tests\Manager;
 
 use App\Entity\Draw;
+use App\Entity\ForecastSnapshot;
 use App\Enum\Country;
 use App\Manager\ForecastManager;
 use App\Repository\DrawRepository;
@@ -16,11 +17,12 @@ class ForecastManagerTest extends KernelTestCase
     protected function setUp(): void
     {
         $this->repository = static::getContainer()->get(DrawRepository::class);
+        static::getContainer()->get('doctrine')->getManager()->createQuery('DELETE FROM '.ForecastSnapshot::class.' s')->execute();
         $this->repository->createQueryBuilder('d')->delete()->getQuery()->execute();
         $this->manager = static::getContainer()->get(ForecastManager::class);
     }
 
-    public function testLotoIsStudiedWithTheGamesSharingItsRulesAndTheirSecondDraws(): void
+    public function testSpecialGamesAndSecondDrawsDoNotPolluteTheMainSeries(): void
     {
         $this->createDraw('loto', '2026-12-14', [1, 2, 3, 4, 45], 7, ['second_tirage' => [1, 2, 3, 4, 45]]);
         $this->createDraw('loto', '2026-12-16', [1, 2, 3, 4, 45], 7);
@@ -29,9 +31,11 @@ class ForecastManagerTest extends KernelTestCase
 
         $forecasts = $this->compute('2026-12-17');
 
-        self::assertSame(['loto'], array_keys($forecasts));
-        self::assertSame('Loto, Super Loto, Grand Loto, Loto de Noël', $forecasts['loto']['label']);
-        self::assertSame(4, $forecasts['loto']['draws']);
+        self::assertSame(['loto', 'superloto'], array_keys($forecasts));
+        self::assertNull($forecasts['superloto']['date']);
+        self::assertCount(10, $forecasts['superloto']['grids']);
+        self::assertSame('Loto', $forecasts['loto']['label']);
+        self::assertSame(2, $forecasts['loto']['draws']);
         self::assertSame(5, $forecasts['loto']['world_draws']);
         self::assertCount(5, $forecasts['loto']['numbers']);
         self::assertLessThanOrEqual(49, max($forecasts['loto']['numbers']));
@@ -69,6 +73,40 @@ class ForecastManagerTest extends KernelTestCase
         self::assertSame([], $forecasts['amigo']['grids'][9]['bonus']);
         self::assertSame('2026-12-17', $forecasts['amigo']['date']->format('Y-m-d'));
         self::assertSame('2026-12-19', $forecasts['crescendo']['date']->format('Y-m-d'));
+    }
+
+    public function testFirstPublicationIsFrozenAndComparedToTheImmediateNextDraw(): void
+    {
+        $this->createDraw('loto', '2008-10-04', [1, 2, 3, 4, 5, 6]);
+        $this->createDraw('loto', '2026-12-14', [3, 5, 8, 12, 49], 7);
+        $first = $this->compute('2026-12-15')['loto'];
+        self::assertSame(1, $first['draws']);
+        self::assertCount(1, $this->compute('2026-12-15')['loto']['history']);
+
+        $this->createDraw('loto', '2026-12-16', $first['numbers'], $first['bonus'][0], [
+            'second_tirage' => $first['grids'][3]['numbers'],
+        ]);
+        $this->createDraw('loto', '2026-12-19', [7, 11, 12, 21, 33], 3);
+        $history = $this->compute('2026-12-20')['loto']['history'];
+
+        self::assertCount(2, $history);
+        self::assertNull($history[0]->getOutcome());
+        self::assertSame($first['grids'], $history[1]->getGrids());
+        $outcome = $history[1]->getOutcome();
+        self::assertSame('2026-12-16', $outcome['date']);
+        self::assertSame(5, $outcome['best']['hits']);
+        self::assertSame(1, $outcome['best']['bonus']);
+        self::assertSame(4, $outcome['second_best']['index']);
+    }
+
+    public function testSeveralDrawsOnOneDayHaveDistinctSnapshots(): void
+    {
+        foreach (['13:00:00', '14:00:00'] as $slot) {
+            $this->repository->save((new Draw())->setGame('crescendo')->setDate(new \DateTime('2026-12-12'))
+                ->setSlot($slot)->setBalls(range(1, 10)), true);
+            $result = $this->compute('2026-12-12')['crescendo'];
+        }
+        self::assertSame('14:00:00', $result['history'][1]->getOutcome()['slot']);
     }
 
     public function testNoDrawGivesNoForecast(): void

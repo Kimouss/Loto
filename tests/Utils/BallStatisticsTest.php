@@ -65,6 +65,20 @@ class BallStatisticsTest extends TestCase
         self::assertEqualsWithDelta(150, (new BallStatistics())->compute($rows, true)[9]['expected'], 1e-9);
     }
 
+    public function testForecastMonthDoesNotDependOnFutureAppearancesOrFrenchDraws(): void
+    {
+        $stats = new BallStatistics();
+        $first = $this->month('italie/lotto', '2020-01', 100, [1 => 40, 12 => 60]);
+        $all = [
+            ...$this->month('france/loto', '2020-01', 100, [1 => 70, 40 => 30]),
+            ...$first,
+            ...$this->month('italie/lotto', '2020-02', 100, [1 => 20, 50 => 80]),
+        ];
+        $initial = $stats->monthly($first, false, [49], true)['signals'][49]['2020-01'];
+        self::assertCount(12, $initial);
+        self::assertSame($initial, $stats->monthly($all, false, [49], true)['signals'][49]['2020-01']);
+    }
+
     private function compute(array $rows): array
     {
         return (new BallStatistics())->compute($rows, false);

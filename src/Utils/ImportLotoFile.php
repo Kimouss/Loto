@@ -26,11 +26,18 @@ class ImportLotoFile
      *
      * @return array{read: int, inserted: int}
      */
-    public function importLotoFile(OutputInterface $output, string $file): array
+    public function importLotoFile(OutputInterface $output, string $file, bool $prefilter = false): array
     {
         $country = Country::tryFrom(basename(dirname($file))) ?? Country::France;
         $draws = $country === Country::France ? $this->fdjDraws($file) : $this->foreignDraws($file, $country);
 
+        $insert = function (array $rows) use ($prefilter, $country): int {
+            if ($prefilter && $country === Country::France) {
+                $rows = $this->drawRepository->withoutKnownFrenchDraws($rows);
+            }
+
+            return $this->drawRepository->insertMissing($rows);
+        };
         $progressBar = new ProgressBar($output);
         $result = ['read' => 0, 'inserted' => 0];
         $batch = [];
@@ -39,12 +46,12 @@ class ImportLotoFile
                 $batch[] = $draw;
                 $result['read']++;
                 if (count($batch) === self::BATCH_SIZE) {
-                    $result['inserted'] += $this->drawRepository->insertMissing($batch);
+                    $result['inserted'] += $insert($batch);
                     $progressBar->advance(count($batch));
                     $batch = [];
                 }
             }
-            $result['inserted'] += $this->drawRepository->insertMissing($batch);
+            $result['inserted'] += $insert($batch);
         } finally {
             // Even when the file fails halfway, its first draws are stored.
             if ($result['inserted'] > 0) {

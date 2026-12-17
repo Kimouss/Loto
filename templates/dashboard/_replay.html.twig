@@ -1,0 +1,28 @@
+<p class="mb-2">Meilleur résultat parmi les 10 grilles sur {{ result.tested|number_format(0, ',', ' ') }} tirages rejoués</p>
+<div class="d-flex gap-4 mb-3">
+    <div><strong class="fs-4 text-primary-emphasis">{{ result.best|number_format(3, ',') }}</strong><br>bons numéros en moyenne</div>
+    <div><strong class="fs-4">{{ result.reference|number_format(3, ',') }}</strong><br>pour 10 grilles uniformes</div>
+</div>
+{% if result.control is defined %}
+    <p class="small">À couverture identique, la simulation donne <strong>{{ result.control.mean|number_format(3, ',') }}</strong> bons numéros.
+        Écart observé <strong>{{ (result.best - result.control.mean)|number_format(3, ',') }}</strong>
+        (marge à 95 % ± {{ result.control.margin|number_format(3, ',') }}, {{ result.control.trials|number_format(0, ',', ' ') }} simulations).
+    </p>
+{% endif %}
+{% for hits, count in result.histogram %}
+    {% set percent = 100 * count / result.tested %}
+    <div class="d-flex gap-2 align-items-center small mb-1" title="{{ count }} tirages">
+        <span>{{ hits }} bon{{ hits > 1 ? 's' }}</span>
+        <div class="progress flex-grow-1" style="height: .6rem">
+            <div class="progress-bar" style="width: {{ percent }}%"></div>
+        </div>
+        <span class="text-end" style="min-width: 4.5rem">{{ percent|number_format(2, ',') }} %</span>
+    </div>
+{% endfor %}
+<p class="small mt-3 mb-1">Toutes grilles confondues, {{ result.mean|number_format(3, ',') }} bons numéros par grille.</p>
+{% if result.bonus is not null %}
+    <p class="small mb-1">{{ bonus }} · {{ result.bonus|number_format(3, ',') }} en moyenne sur la meilleure grille, bonus utilisé pour départager les ex æquo.</p>
+{% endif %}
+{% if second %}
+    <p class="small mb-1">Second tirage · {{ second.best|number_format(3, ',') }} bons numéros sur la meilleure des mêmes 10 grilles, pour {{ second.tested|number_format(0, ',', ' ') }} tirages.</p>
+{% endif %}

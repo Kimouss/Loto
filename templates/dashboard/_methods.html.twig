@@ -1,0 +1,26 @@
+{% set labels = {
+    combined: 'Classement combiné', frequency: 'Fréquence globale', last10: '10 derniers tirages',
+    last30: '30 derniers tirages', last50: '50 derniers tirages', recent: '100 derniers tirages',
+    last250: '250 derniers tirages', last500: '500 derniers tirages', overdue: 'Retard',
+    following: 'Succession', pairs: 'Paires du tirage précédent', world: 'Tirages étrangers'
+} %}
+<h3 class="h6 mt-3">{{ title }}</h3>
+<div class="table-responsive">
+    <table class="table table-sm text-end align-middle">
+        <thead><tr><th class="text-start">Méthode</th><th>Tirages testés</th><th>Bons numéros</th><th>Référence</th><th>Écart en σ</th><th>Poids actuel</th></tr></thead>
+        <tbody>
+        {% for name, label in labels|filter((label, name) => methods[name] is defined) %}
+            {% set method = methods[name] %}
+            <tr class="{{ name == 'combined' ? 'table-primary' }}">
+                <th scope="row" class="text-start">{{ label }}</th>
+                <td>{{ method.tested|number_format(0, ',', ' ') }}</td>
+                <td>{{ method.hits|number_format(4, ',') }}</td>
+                <td>{{ method.chance|number_format(4, ',') }}</td>
+                <td>{{ method.score|number_format(2, ',') }}</td>
+                <td>{{ name == 'combined' ? '—' : (100 * method.weight|default(0))|number_format(1, ',') ~ ' %' }}</td>
+            </tr>
+        {% endfor %}
+        </tbody>
+    </table>
+</div>
+<p class="small text-body-secondary">Chaque méthode propose une grille avant chaque tirage. Les poids évoluent après le résultat. Les fenêtres sont évaluées dès qu’elles diffèrent de l’historique complet.</p>

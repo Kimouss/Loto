@@ -118,6 +118,10 @@ import-quickdraw: cache-clear ## Import the New York Quick Draw (more than a mil
 	@for file in $(WORLD)/usa_new_york/quick_draw_*.csv; do $(IMPORT) $$file || exit 1; done
 	$(STATISTICS)
 
+update: cache-clear ## Download FDJ archives, import missing draws and update predictions (GAME=loto or DOWNLOAD_ONLY=1)
+
+	$(CONSOLE) --no-debug app:fdj:update $(foreach game,$(GAME),--game=$(game)) $(if $(filter 1,$(DOWNLOAD_ONLY)),--download-only)
+
 statistics: cache-clear ## Compute the worldwide statistics and the forecasts
 
 	$(STATISTICS)
@@ -135,6 +139,10 @@ cache-clear: ## Clear the Symfony cache, for the site and for the --no-debug com
 	$(CONSOLE) --no-debug cache:clear --no-warmup
 	$(CONSOLE) cache:clear --no-warmup
 
+npm_dev: ## Build the frontend for development
+
+	$(NPM) run dev
+
 npm-watch: ## Rebuild frontend assets on source changes
 
 	$(NPM) run watch
@@ -143,4 +151,4 @@ help: ## Show available commands
 
 	@grep -E '^[a-zA-Z_-]+:.*?## ' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*?## "}; {printf "\033[32m%-24s\033[0m %s\n", $$1, $$2}'
 
-.PHONY: install network build start stop down restart dependencies composer-install npm-install assets database database-init database-migrate database-test-migrate database-reset import import-loto import-euromillions import-superloto import-extraloto import-keno import-eurodreams import-crescendo import-amigo import-world import-quickdraw statistics test lint cache-clear npm-watch help
+.PHONY: install network build start stop down restart dependencies composer-install npm-install assets database database-init database-migrate database-test-migrate database-reset import import-loto import-euromillions import-superloto import-extraloto import-keno import-eurodreams import-crescendo import-amigo import-world import-quickdraw update statistics test lint cache-clear npm_dev npm-watch help

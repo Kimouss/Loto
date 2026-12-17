@@ -24,6 +24,11 @@ class Forecast
         $this->result = $result;
     }
 
+    public function update(array $result): void
+    {
+        $this->result = $result;
+    }
+
     public function getGame(): string
     {
         return $this->game;

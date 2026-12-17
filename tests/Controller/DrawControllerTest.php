@@ -103,6 +103,18 @@ class DrawControllerTest extends WebTestCase
         self::assertSelectorTextContains('#forecast', 'Loto');
         self::assertSelectorTextContains('#forecast', '19 068 840');
         self::assertSelectorCount(10, '#grids-loto li');
+        self::assertSelectorCount(10, '#grids-loto .bonus');
+        self::assertSelectorExists('#panel-loto.active');
+        $this->client->request('GET', '/grilles/loto.csv');
+        self::assertResponseIsSuccessful();
+        self::assertResponseHeaderSame('content-type', 'text/csv; charset=utf-8');
+        self::assertCount(11, explode("\r\n", trim($this->client->getResponse()->getContent())));
+        $csv = $this->client->getResponse()->getContent();
+        $this->client->request('GET', '/grilles.csv');
+        self::assertResponseIsSuccessful();
+        self::assertSame($csv, $this->client->getResponse()->getContent());
+        $this->client->request('GET', '/grilles/inconnu.csv');
+        self::assertResponseStatusCodeSame(404);
 
         $this->client->request('GET', '/?country=belgique');
         self::assertSelectorNotExists('#forecast');
