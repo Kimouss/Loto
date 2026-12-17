@@ -19,7 +19,7 @@ class ForecastEngine
      * @param int                                                                      $pick  how many numbers to play
      * @param array<int, array<string, array<int, array{int, float, float}>>>|null $world see BallStatistics::monthly(), for the range of each era
      *
-     * @return array{numbers: list<int>, draws: int, last: ?string, methods: array<string, array{tested: int, hits: float, chance: float, score: float}>}
+     * @return array{ranking: list<int>, draws: int, last: ?string, methods: array<string, array{tested: int, hits: float, chance: float, score: float}>}
      */
     public function run(iterable $draws, array $eras, int $pick, ?array $world = null): array
     {
@@ -64,9 +64,9 @@ class ForecastEngine
             }
         };
 
-        $rank = static function () use (
+        $rank = static function (?int $length) use (
             &$range, &$previous, &$count, &$expected, &$variance, &$recentCount, &$recentExpected, &$recentVariance,
-            &$absence, &$followers, &$followersExpected, &$followersVariance, &$worldScores, $world, $pick
+            &$absence, &$followers, &$followersExpected, &$followersVariance, &$worldScores, $world
         ): array {
             $scores = ['frequency' => [], 'recent' => [], 'overdue' => [], 'following' => []];
             if ($world !== null) {
@@ -95,7 +95,7 @@ class ForecastEngine
 
             foreach ($scores as $method => $values) {
                 arsort($values);
-                $scores[$method] = array_slice(array_keys($values), 0, $pick);
+                $scores[$method] = array_slice(array_keys($values), 0, $length);
             }
 
             return $scores;
@@ -121,7 +121,7 @@ class ForecastEngine
                     $advanceWorld($month);
                 }
                 $isDrawn = array_flip($balls);
-                foreach ($rank() as $method => $numbers) {
+                foreach ($rank($pick) as $method => $numbers) {
                     $hits[$method] ??= 0;
                     foreach ($numbers as $ball) {
                         $hits[$method] += isset($isDrawn[$ball]) ? 1 : 0;
@@ -173,8 +173,7 @@ class ForecastEngine
 
         $range = $eras[end($eraDates)];
         $advanceWorld(null);
-        $numbers = $rank()['combined'];
-        sort($numbers);
+        $ranking = $rank(null)['combined'];
 
         $methods = [];
         foreach ($hits as $method => $total) {
@@ -186,6 +185,6 @@ class ForecastEngine
             ];
         }
 
-        return ['numbers' => $numbers, 'draws' => $number, 'last' => $date, 'methods' => $methods];
+        return ['ranking' => $ranking, 'draws' => $number, 'last' => $date, 'methods' => $methods];
     }
 }

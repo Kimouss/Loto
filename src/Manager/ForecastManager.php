@@ -6,6 +6,7 @@ use App\Entity\Forecast;
 use App\Enum\Game;
 use App\Repository\DrawRepository;
 use App\Utils\ForecastEngine;
+use App\Utils\GridPicker;
 use Doctrine\ORM\EntityManagerInterface;
 
 /**
@@ -51,10 +52,12 @@ class ForecastManager
     ];
     /** Enough to see every weekday of the game. */
     private const RECENT_DAYS = 10;
+    private const GRIDS = 10;
 
     public function __construct(
         private readonly DrawRepository $drawRepository,
         private readonly ForecastEngine $engine,
+        private readonly GridPicker $gridPicker,
         private readonly EntityManagerInterface $entityManager,
     )
     {
@@ -88,14 +91,23 @@ class ForecastManager
                 array_intersect_key($world['limits'], array_flip($rules['eras']))
             );
             $result['world_draws'] = $world['draws'];
+            $grids = $this->gridPicker->pick($result['ranking'], $rules['pick'], self::GRIDS);
+            $bonuses = [];
             if (isset($rules['bonus'])) {
                 $bonus = $this->engine->run(
                     $this->drawRepository->iterateFrenchBonuses($games, $rules['bonus']['column']),
                     $rules['bonus']['eras'],
                     $rules['bonus']['pick']
                 );
-                $result['bonus'] = $bonus['draws'] ? $bonus['numbers'] : [];
+                if ($bonus['draws'] > 0) {
+                    $bonuses = $this->gridPicker->pick($bonus['ranking'], $rules['bonus']['pick'], self::GRIDS);
+                }
             }
+            $result['grids'] = array_map(
+                static fn (array $numbers, int $index) => ['numbers' => $numbers, 'bonus' => $bonuses[$index] ?? []],
+                $grids,
+                array_keys($grids)
+            );
 
             $forecast = $this->entityManager->find(Forecast::class, $name);
             if ($forecast) {
@@ -125,10 +137,9 @@ class ForecastManager
                 'label' => implode(', ', array_map(static fn (Game $game) => $game->label(), $rules['games'])),
                 'date' => $days ? $this->nextDate($days, $today, $rules['daily']) : null,
                 'bonus_label' => $rules['bonus']['label'] ?? null,
-                'bonus' => [],
                 'odds' => $this->odds($rules),
                 'range' => end($rules['eras']),
-            ], $forecast->getResult());
+            ], $forecast->getResult(), $forecast->getResult()['grids'][0]);
         }
         uasort($forecasts, static fn (array $a, array $b) => $a['date'] <=> $b['date']);
 

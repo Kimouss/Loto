@@ -60,6 +60,13 @@ class ForecastManagerTest extends KernelTestCase
             array_map(static fn (array $forecast) => count($forecast['numbers']), $forecasts)
         );
         self::assertSame([2, 6], $forecasts['euromillions']['bonus']);
+        foreach ($forecasts as $forecast) {
+            self::assertCount(10, $forecast['grids']);
+            self::assertSame($forecast['numbers'], $forecast['grids'][0]['numbers']);
+            self::assertSame($forecast['bonus'], $forecast['grids'][0]['bonus']);
+        }
+        self::assertCount(2, $forecasts['euromillions']['grids'][9]['bonus']);
+        self::assertSame([], $forecasts['amigo']['grids'][9]['bonus']);
         self::assertSame('2026-12-17', $forecasts['amigo']['date']->format('Y-m-d'));
         self::assertSame('2026-12-19', $forecasts['crescendo']['date']->format('Y-m-d'));
     }

@@ -11,7 +11,8 @@ class ForecastEngineTest extends TestCase
     {
         $result = (new ForecastEngine())->run($this->draws(600, loaded: true), ['2020-01-01' => 20], 3);
 
-        self::assertSame([1, 2, 3], $result['numbers']);
+        self::assertEqualsCanonicalizing([1, 2, 3], array_slice($result['ranking'], 0, 3));
+        self::assertCount(20, $result['ranking']);
         $frequency = $result['methods']['frequency'];
         self::assertSame(500, $frequency['tested']);
         self::assertEqualsWithDelta(3 * 3 / 20, $frequency['chance'], 1e-9);
@@ -36,7 +37,7 @@ class ForecastEngineTest extends TestCase
 
         $result = (new ForecastEngine())->run($draws, ['2020-01-01' => 20, '2021-01-01' => 10], 3);
 
-        self::assertLessThanOrEqual(10, max($result['numbers']));
+        self::assertEqualsCanonicalizing(range(1, 10), $result['ranking']);
         self::assertSame(151, $result['draws']);
     }
 
@@ -46,7 +47,7 @@ class ForecastEngineTest extends TestCase
 
         $result = (new ForecastEngine())->run([['date' => '2020-01-01', 'balls' => [1]]], ['2020-01-01' => 10], 1, $world);
 
-        self::assertSame([7], $result['numbers']);
+        self::assertSame(7, $result['ranking'][0]);
     }
 
     private function draws(int $number, bool $loaded): array

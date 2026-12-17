@@ -20,7 +20,7 @@
                 <div class="table-responsive">
                     <table class="table mb-2">
                         <thead>
-                            <tr><th>Jeu</th><th>Prochain tirage</th><th>Numéros</th><th>Chances de tout trouver</th><th>Tirages étudiés</th><th>Bons numéros par grille</th></tr>
+                            <tr><th>Jeu</th><th>Prochain tirage</th><th>Meilleure grille</th><th>Chances de tout trouver</th><th>Tirages étudiés</th><th>Bons numéros par grille</th></tr>
                         </thead>
                         <tbody>
                             {% for forecast in forecasts %}
@@ -43,6 +43,29 @@
                             {% endfor %}
                         </tbody>
                     </table>
+                </div>
+                <h2 class="h6 mt-4">{{ forecasts|first.grids|length }} grilles par jeu</h2>
+                <div class="row row-cols-1 row-cols-md-2 row-cols-xl-3 g-3 mb-3">
+                    {% for forecast in forecasts %}
+                        <div class="col">
+                            <div class="border rounded p-3 h-100">
+                                <strong>{{ references[forecast.game].label }}</strong>
+                                <small class="text-body-secondary">{{ forecast.date ? forecast.date|date('d/m/Y') : '' }}</small>
+                                <ol id="grids-{{ forecast.game }}" class="mt-2 mb-2">
+                                    {% for grid in forecast.grids %}
+                                        <li>
+                                            {{ grid.numbers|join(' - ') }}
+                                            {% if grid.bonus %}<span class="badge text-bg-secondary" title="{{ forecast.bonus_label }}">{{ grid.bonus|join(' - ') }}</span>{% endif %}
+                                        </li>
+                                    {% endfor %}
+                                </ol>
+                                <small class="text-body-secondary">
+                                    {% if forecast.bonus %}En gris : {{ forecast.bonus_label }}.{% endif %}
+                                    Les {{ forecast.grids|length }} grilles jouées : 1 chance sur {{ (forecast.odds / forecast.grids|length)|number_format(0, ',', ' ') }} de tout trouver.
+                                </small>
+                            </div>
+                        </div>
+                    {% endfor %}
                 </div>
                 <details class="mb-2">
                     <summary>Résultat de chaque méthode, rejouée sur tous les tirages passés</summary>

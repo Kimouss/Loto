@@ -102,6 +102,7 @@ class DrawControllerTest extends WebTestCase
         $this->client->request('GET', '/');
         self::assertSelectorTextContains('#forecast', 'Loto');
         self::assertSelectorTextContains('#forecast', '19 068 840');
+        self::assertSelectorCount(10, '#grids-loto li');
 
         $this->client->request('GET', '/?country=belgique');
         self::assertSelectorNotExists('#forecast');
