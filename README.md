@@ -28,7 +28,7 @@ Useful commands:
 - `make import-amigo` imports the Amigo draws (more than a million).
 - `make import-world` imports the foreign draws, except Quick Draw. Add `COUNTRY=belgique` (a folder of `archive/monde_2026-12-17`) to import a single country.
 - `make import-quickdraw` imports the New York Quick Draw (more than a million draws).
-- `make statistics` computes the worldwide statistics and the forecast of each French game (a minute or two). The imports already end with it; run it after `make cache-clear`.
+- `make statistics` computes the worldwide statistics, the forecast of each French game and the general loto (5 numbers out of 49 and 1 out of 10, learnt from every draw of the world). It takes a few minutes; the imports already end with it, run it after `make cache-clear`.
 - `make test` migrates the dedicated test database and runs PHPUnit.
 - `make lint` checks PHP syntax.
 - `make npm-watch` watches and rebuilds frontend assets.

@@ -132,6 +132,85 @@ class DrawRepository extends ServiceEntityRepository
     /**
      * @return list<string> last days with a draw of a French game, most recent first
      */
+    /** Numbers drawn from a drum of their own, whatever the game calls them. Bonus numbers drawn from the main drum are left out. */
+    private const OWN_DRUM_BONUSES = ['numero_dream', 'numero_powerball', 'numero_mega_ball', 'numero_millionaire_ball', 'numero_cash_ball', 'numero_viking', 'superzahl'];
+
+    /**
+     * Every draw of the world in chronological order, second draws included. A draw shared by several countries
+     * comes once, digit games are left out.
+     *
+     * @return iterable<array{date: string, slot: string, source: string, balls: list<int>, top: int, bonus: list<int>, bonus_top: ?int}>
+     *         top: highest number of the game that year, bonus: numbers of a drum of their own (lucky number, stars...)
+     */
+    public function iterateWorldDraws(): iterable
+    {
+        $connection = $this->getEntityManager()->getConnection();
+        $shared = implode(', ', array_map($connection->quote(...), self::SHARED_GAMES));
+        $bonuses = implode(', ', array_map($connection->quote(...), self::OWN_DRUM_BONUSES));
+        $sql = <<<SQL
+            WITH every_draw AS MATERIALIZED (
+                SELECT country, game, period, slot, 1 AS rank, balls,
+                    CASE WHEN lucky_ball IS NOT NULL THEN jsonb_build_array(lucky_ball)
+                         WHEN extras::jsonb->'etoiles' IS NOT NULL THEN extras::jsonb->'etoiles'
+                         ELSE (SELECT jsonb_agg(v::int) FROM jsonb_each_text(extras::jsonb) e(k, v) WHERE k IN ($bonuses) AND v ~ '^[0-9]+$')
+                    END AS bonus
+                FROM draw WHERE game IS NOT NULL
+                UNION ALL
+                SELECT country, game, period, slot, 2, (extras->'second_tirage')::jsonb, NULL
+                FROM draw WHERE game IS NOT NULL AND extras->'second_tirage' IS NOT NULL
+            ), once AS MATERIALIZED (
+                SELECT * FROM every_draw WHERE game NOT IN ($shared)
+                UNION ALL
+                SELECT country, game, period, slot, rank, balls, bonus FROM (
+                    SELECT DISTINCT ON (game, period, rank, sorted.balls) e.*
+                    FROM every_draw e CROSS JOIN LATERAL (SELECT jsonb_agg(value ORDER BY value) AS balls FROM jsonb_array_elements(e.balls)) sorted
+                    WHERE game IN ($shared)
+                    ORDER BY game, period, rank, sorted.balls, country
+                ) AS shared
+            ), tops AS (
+                SELECT country, game, substr(period, 1, 4) AS year, max(value::int) AS top
+                FROM once, jsonb_array_elements_text(balls) GROUP BY 1, 2, 3
+            ), bonus_tops AS (
+                SELECT country, game, substr(period, 1, 4) AS year, max(value::int) AS top
+                FROM once, jsonb_array_elements_text(bonus) GROUP BY 1, 2, 3
+            )
+            SELECT o.period, o.slot, o.country || '/' || o.game AS source, o.balls, o.bonus, t.top, b.top AS bonus_top
+            FROM once o
+            JOIN tops t ON t.country = o.country AND t.game = o.game AND t.year = substr(o.period, 1, 4)
+            LEFT JOIN bonus_tops b ON b.country = o.country AND b.game = o.game AND b.year = substr(o.period, 1, 4)
+            WHERE t.top > 9
+            ORDER BY o.period, o.slot, o.rank, source
+            SQL;
+
+        // A cursor: the 3.5 million draws are read by batches instead of being held in memory.
+        $connection->beginTransaction();
+        try {
+            $connection->executeStatement("SET LOCAL work_mem = '256MB'");
+            $connection->executeStatement('SET LOCAL jit = off');
+            $connection->executeStatement('DECLARE world_draws NO SCROLL CURSOR FOR '.$sql);
+            do {
+                $rows = $connection->fetchAllAssociative('FETCH 20000 FROM world_draws');
+                foreach ($rows as $row) {
+                    yield [
+                        'date' => $row['period'],
+                        'slot' => $row['slot'],
+                        'source' => $row['source'],
+                        'balls' => json_decode($row['balls'], true, flags: JSON_THROW_ON_ERROR),
+                        'top' => (int) $row['top'],
+                        'bonus' => json_decode($row['bonus'] ?? '[]', true, flags: JSON_THROW_ON_ERROR),
+                        'bonus_top' => $row['bonus_top'] === null ? null : (int) $row['bonus_top'],
+                    ];
+                }
+            } while ($rows);
+            $connection->executeStatement('CLOSE world_draws');
+            $connection->commit();
+        } finally {
+            if ($connection->isTransactionActive()) {
+                $connection->rollBack();
+            }
+        }
+    }
+
     public function findLastDays(Game $game, int $limit): array
     {
         return $this->getEntityManager()->getConnection()->fetchFirstColumn(

@@ -7,7 +7,8 @@ ARCHIVE ?= archive/fdj_2026-12-17
 WORLD ?= archive/monde_2026-12-17
 COUNTRY ?= *
 IMPORT = $(CONSOLE) --no-debug app:import:csv
-STATISTICS = $(CONSOLE) --no-debug app:statistics:warm
+# The JIT compiler makes the replay of the 3.5 million draws of the world several times faster.
+STATISTICS = $(PHP) php -d memory_limit=1536M -d opcache.enable_cli=1 -d opcache.jit_buffer_size=128M -d opcache.jit=tracing bin/console --no-debug app:statistics:warm
 
 .DEFAULT_GOAL := help
 

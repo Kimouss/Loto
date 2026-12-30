@@ -1,0 +1,151 @@
+{% set methods = {
+    learned: 'Apprentissage (régression logistique, retenu)',
+    frequency: 'Plus sortis que prévu',
+    bayes: 'Bayésien empirique',
+    recent: 'Plus sortis récemment (pondéré)',
+    overdue: 'Les plus en retard',
+    following: 'Ce qui suit le dernier tirage (Markov)',
+} %}
+{% set categories = {loto: 'Loto FDJ (tous ses tirages)', world: 'Monde (échantillon)'} %}
+<section id="general" class="card mt-4">
+    <div class="card-body">
+        <div class="d-flex flex-wrap gap-2 justify-content-between align-items-center mb-1">
+            <h1 class="h4 mb-0">Loto général · 5 numéros de 1 à 49 + 1 de 1 à 10</h1>
+            <a class="btn btn-sm btn-outline-primary" href="{{ path('forecast_csv', {game: 'general'}) }}" download>
+                <i class="fa-solid fa-download me-1" aria-hidden="true"></i> Télécharger le CSV
+            </a>
+        </div>
+        <p class="text-body-secondary small">
+            Calculé sur {{ general.draws|number_format(0, ',', ' ') }} tirages de {{ general.games }} jeux du monde,
+            jusqu’au {{ general.last|date('d/m/Y') }}, ramenés aux numéros 1 à 49 et 1 à 10.
+            {% if general.date %}Pour le Loto du {{ general.date|date('d/m/Y') }}.{% endif %}
+        </p>
+
+        <div class="row g-4">
+            <div class="col-lg-5">
+                <ol class="forecast-lines" id="general-grids">
+                    {% for grid in general.grids %}
+                        <li>
+                            <span class="line-index">{{ '%02d'|format(loop.index) }}</span>
+                            {% for ball in grid.numbers %}<span class="ball">{{ ball }}</span>{% endfor %}
+                            {% for ball in grid.bonus %}<span class="ball bonus" title="Numéro Chance">{{ ball }}</span>{% endfor %}
+                        </li>
+                    {% endfor %}
+                </ol>
+                <small class="text-body-secondary">
+                    Pour une grille complète, 1 sur {{ general.odds|number_format(0, ',', ' ') }} ;
+                    pour l’une des {{ general.grids|length }}, 1 sur {{ (general.odds / general.grids|length)|number_format(0, ',', ' ') }}.
+                </small>
+            </div>
+            <div class="col-lg-7">
+                <h2 class="h6">Les tirages du monde sont-ils du hasard ?</h2>
+                <ul class="small">
+                    {% for name, part in {numbers: 'Numéros 1 à 49', bonus: 'Numéro 1 à 10'} %}
+                        {% set test = general[name].chi2 %}
+                        <li>
+                            {{ part }} : χ² = {{ test.statistic|number_format(1, ',', ' ') }} pour {{ test.freedom }} degrés de liberté,
+                            p ≈ {{ test.p|number_format(3, ',', ' ') }}
+                            · {{ test.p < 0.01 ? 'écart plus grand que ce que le hasard donne d’habitude' : 'compatible avec le hasard' }}.
+                            {% if general[name].prior %}
+                                Écart réel estimé entre numéros : ± {{ (100 / general[name].prior ** 0.5)|number_format(2, ',', ' ') }} %.
+                            {% else %}
+                                Aucun écart réel mesurable entre les numéros.
+                            {% endif %}
+                        </li>
+                    {% endfor %}
+                </ul>
+
+                <h2 class="h6">Chaque méthode rejouée sur le passé, sans connaître la suite</h2>
+                {% for category, label in categories|filter((label, category) => general.numbers.evaluation[category] is defined) %}
+                    {% set evaluation = general.numbers.evaluation[category] %}
+                    <p class="small mb-1">
+                        <strong>{{ label }}</strong> · {{ evaluation.tested|number_format(0, ',', ' ') }} tirages ·
+                        précision des probabilités par rapport au hasard : {{ evaluation.information_gain|number_format(4, ',', ' ') }} %
+                    </p>
+                    <div class="table-responsive">
+                        <table class="table table-sm small">
+                            <thead><tr><th>Méthode</th><th>Bons numéros sur 5</th><th>Hasard</th><th>Score</th></tr></thead>
+                            <tbody>
+                                {% for name, method in methods %}
+                                    {% set result = evaluation.methods[name] %}
+                                    <tr>
+                                        <td>{{ method }}</td>
+                                        <td>{{ result.hits|number_format(4, ',', ' ') }}</td>
+                                        <td>{{ result.chance|number_format(4, ',', ' ') }}</td>
+                                        <td>{{ result.score|number_format(2, ',', ' ') }}</td>
+                                    </tr>
+                                {% endfor %}
+                            </tbody>
+                        </table>
+                    </div>
+                {% else %}
+                    <p class="small">L’évaluation commence après les 1 000 premiers tirages.</p>
+                {% endfor %}
+                <small class="text-body-secondary">
+                    Un score entre -2 et 2, ou une précision proche de 0 %, veut dire que la méthode ne fait pas mieux que le hasard.
+                </small>
+            </div>
+        </div>
+
+        {% for name, part in {numbers: 'numéro de 1 à 49', bonus: 'numéro Chance de 1 à 10'} %}
+            {% set data = general[name] %}
+            {% set chance = name == 'numbers' ? 5 / 49 : 1 / 10 %}
+            <details class="border-top mt-3 pt-3" {{ name == 'numbers' ? 'open' }}>
+                <summary>Probabilité de chaque {{ part }} au prochain tirage (hasard : {{ (100 * chance)|number_format(2, ',', ' ') }} %)</summary>
+                <div class="table-responsive">
+                    <table id="general-{{ name == 'numbers' ? 'probabilities' : 'bonus' }}" class="table table-sm small mt-2">
+                        <thead>
+                            <tr><th>Rang</th><th>Numéro</th><th>Probabilité</th><th>Sorties</th><th>Attendues</th><th>Écart</th><th>Score</th><th>Bayésien</th></tr>
+                        </thead>
+                        <tbody>
+                            {% for ball in data.ranking %}
+                                {% set number = data.statistics[ball] %}
+                                <tr>
+                                    <td>{{ loop.index }}</td>
+                                    <td><strong>{{ ball }}</strong></td>
+                                    <td>{{ (100 * data.probabilities[ball])|number_format(3, ',', ' ') }} %</td>
+                                    <td>{{ number.count|number_format(0, ',', ' ') }}</td>
+                                    <td>{{ number.expected|number_format(1, ',', ' ') }}</td>
+                                    <td>{{ number.deviation|number_format(2, ',', ' ') }} %</td>
+                                    <td>{{ number.score|number_format(2, ',', ' ') }}</td>
+                                    <td>× {{ number.bayes|number_format(4, ',', ' ') }}</td>
+                                </tr>
+                            {% endfor %}
+                        </tbody>
+                    </table>
+                </div>
+            </details>
+        {% endfor %}
+
+        <details class="border-top mt-3 pt-3">
+            <summary>Comment c’est calculé</summary>
+            <ul class="small mt-2">
+                <li>Chaque tirage du monde est ramené aux numéros 1 à 49 (et 1 à 10 pour le numéro à part) : les numéros au-delà sont ignorés. Parmi ceux qui restent, un tirage équitable reste équitable.</li>
+                <li>Chaque numéro est comparé à ce qu’il devait sortir dans les jeux et les années où il existait : un jeu de 28 numéros ne favorise pas les petits.</li>
+                <li>Bayésien empirique : l’écart réel entre les numéros est mesuré sur les données, puis chaque numéro est ramené vers la moyenne d’autant.</li>
+                <li>Les signaux (fréquence, récence, retard, enchaînement, bayésien) sont combinés par une régression logistique qui apprend tirage après tirage. Poids appris :
+                    {% for feature, weight in general.numbers.weights %}{{ feature }} {{ weight|number_format(4, ',', ' ') }}{{ not loop.last ? ', ' }}{% endfor %}.
+                </li>
+                <li>Les jeux à chiffres sont exclus, un tirage commun à plusieurs pays compte une fois, les seconds tirages comptent.</li>
+            </ul>
+        </details>
+
+        <details class="border-top mt-3 pt-3">
+            <summary>Historique des grilles enregistrées</summary>
+            {% for snapshot in general.history %}
+                {% set outcome = snapshot.outcome %}
+                <p class="small ms-3 mt-2 mb-1">
+                    Après le Loto du {{ snapshot.period|date('d/m/Y') }} ·
+                    {% if outcome %}
+                        tirage du {{ outcome.date|date('d/m/Y') }} ({{ outcome.balls|join(' – ') }} + {{ outcome.bonus|join(' – ') }}) ·
+                        meilleure grille {{ outcome.best.index }} : {{ outcome.best.hits }} bons numéros + {{ outcome.best.bonus }} Chance
+                    {% else %}en attente du prochain Loto{% endif %}
+                </p>
+            {% else %}<p class="small">En attente du prochain calcul.</p>{% endfor %}
+        </details>
+
+        <p class="small text-body-secondary mt-3 mb-0">
+            Chaque tirage est indépendant : ces grilles ont exactement les mêmes chances que n’importe quelle autre.
+        </p>
+    </div>
+</section>

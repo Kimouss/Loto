@@ -109,9 +109,44 @@ class ForecastManagerTest extends KernelTestCase
         self::assertSame('14:00:00', $result['history'][1]->getOutcome()['slot']);
     }
 
+    public function testGeneralLotoLearnsFromEveryCountryAndIsCheckedAgainstTheNextLoto(): void
+    {
+        $this->createDraw('loto', '2026-12-14', [3, 5, 8, 12, 49], 7, ['second_tirage' => [1, 2, 3, 4, 5]]);
+        $this->createDraw('keno', '2026-12-15', range(31, 50), null, null, Country::Belgium);
+        $this->createDraw('euromillions', '2026-12-15', [1, 2, 3, 4, 50], null, ['etoiles' => [11, 12]], Country::Austria);
+        $this->createDraw('pick3', '2026-12-15', [1, 2, 3], null, null, Country::Texas);
+
+        $this->manager->computeAll();
+        $general = $this->manager->general(new \DateTimeImmutable('2026-12-15'));
+
+        // Digit games are left out; the loto, its second draw, the keno and the EuroMillions are in.
+        self::assertSame(4, $general['draws']);
+        self::assertSame(3, $general['games']);
+        self::assertCount(10, $general['grids']);
+        foreach ($general['grids'] as $grid) {
+            self::assertCount(5, $grid['numbers']);
+            self::assertLessThanOrEqual(49, max($grid['numbers']));
+            self::assertCount(1, $grid['bonus']);
+            self::assertLessThanOrEqual(10, $grid['bonus'][0]);
+        }
+        // Numbers above 49 and stars above 10 are left out.
+        self::assertSame(2, $general['numbers']['statistics'][49]['count']);
+        self::assertArrayNotHasKey(50, $general['numbers']['statistics']);
+        self::assertSame(1, $general['bonus']['statistics'][7]['count']);
+        self::assertSame('2026-12-21', $general['date']->format('Y-m-d'));
+        self::assertArrayNotHasKey('general', $this->manager->forecasts(new \DateTimeImmutable('2026-12-15')));
+
+        $first = $general['grids'][0];
+        $this->createDraw('loto', '2026-12-16', $first['numbers'], $first['bonus'][0]);
+        $this->manager->computeAll();
+        $outcome = $this->manager->general(new \DateTimeImmutable('2026-12-17'))['history'][1]->getOutcome();
+        self::assertSame(['index' => 1, 'hits' => 5, 'bonus' => 1, 'total' => $outcome['best']['total']], $outcome['best']);
+    }
+
     public function testNoDrawGivesNoForecast(): void
     {
         self::assertSame([], $this->compute('2026-12-17'));
+        self::assertNull($this->manager->general(new \DateTimeImmutable('2026-12-17')));
     }
 
     private function compute(string $today): array

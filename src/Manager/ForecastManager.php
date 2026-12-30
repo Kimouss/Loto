@@ -9,6 +9,7 @@ use App\Repository\DrawRepository;
 use App\Utils\ForecastEngine;
 use App\Utils\GridEvaluation;
 use App\Utils\GridPicker;
+use App\Utils\WorldForecastEngine;
 use Doctrine\ORM\EntityManagerInterface;
 
 class ForecastManager
@@ -36,6 +37,8 @@ class ForecastManager
         Game::Crescendo->value => ['eras' => ['2025-01-01' => 25], 'pick' => 10, 'drawn' => 10],
         Game::Amigo->value => ['eras' => ['2011-01-01' => 28], 'pick' => 7, 'drawn' => 7, 'daily' => true],
     ];
+    /** Classic loto brought back from the whole world: 5 numbers out of 49 and 1 out of 10. */
+    public const GENERAL = 'general';
     /** Enough to see every weekday of the game. */
     private const RECENT_DAYS = 10;
 
@@ -44,6 +47,7 @@ class ForecastManager
         private readonly ForecastEngine $engine,
         private readonly GridPicker $picker,
         private readonly EntityManagerInterface $entityManager,
+        private readonly WorldForecastEngine $worldEngine,
     )
     {
     }
@@ -86,7 +90,7 @@ class ForecastManager
             }
             $forecast = $this->entityManager->find(Forecast::class, $name);
             if ($result['draws'] > 0) {
-                $this->record($game, $result);
+                $this->record($game->value, $game, $result['last'], $result['slot'], $result['grids']);
                 if ($forecast) {
                     $forecast->update($result);
                 } else {
@@ -97,16 +101,32 @@ class ForecastManager
             }
             $log(sprintf('%s: %d draws, %d evaluated', $name, $result['draws'], $result['evaluation']['tested'] ?? 0));
         }
+        $general = $this->worldEngine->run($this->drawRepository->iterateWorldDraws());
+        $forecast = $this->entityManager->find(Forecast::class, self::GENERAL);
+        if ($general['target'] !== null) {
+            // Checked against the next draw of the French Loto, like its grids are meant to be played.
+            $this->record(self::GENERAL, Game::Loto, $general['target']['period'], $general['target']['slot'], $general['grids']);
+            $forecast ? $forecast->update($general) : $this->entityManager->persist(new Forecast(self::GENERAL, $general));
+        } elseif ($forecast) {
+            $this->entityManager->remove($forecast);
+        }
+        $log(sprintf('general: %d draws of %d games', $general['draws'], $general['games']));
+
         // Publish all games and their checkpoints in one transaction.
         $this->entityManager->flush();
     }
 
-    private function record(Game $game, array $result): void
+    /**
+     * @param string $key    game, or general
+     * @param Game   $game   game whose next draw settles the grids
+     * @param string $period last draw known of that game
+     */
+    private function record(string $key, Game $game, string $period, string $slot, array $grids): void
     {
         $history = $this->entityManager->getRepository(ForecastSnapshot::class);
-        $key = ['game' => $game->value, 'period' => $result['last'], 'slot' => $result['slot']];
-        foreach ($history->findBy(['game' => $game->value, 'outcome' => null]) as $snapshot) {
-            if ([$snapshot->getPeriod(), $snapshot->getSlot()] >= [$result['last'], $result['slot']]) {
+        $id = ['game' => $key, 'period' => $period, 'slot' => $slot];
+        foreach ($history->findBy(['game' => $key, 'outcome' => null]) as $snapshot) {
+            if ([$snapshot->getPeriod(), $snapshot->getSlot()] >= [$period, $slot]) {
                 continue;
             }
             foreach ($this->drawRepository->iterateFrenchDraws($game, $snapshot->getPeriod(), $snapshot->getSlot()) as $next) {
@@ -116,8 +136,8 @@ class ForecastManager
                 ]);
             }
         }
-        if (!$history->find($key)) {
-            $this->entityManager->persist(new ForecastSnapshot($game->value, $result['last'], $result['slot'], $result['grids']));
+        if (!$history->find($id)) {
+            $this->entityManager->persist(new ForecastSnapshot($key, $period, $slot, $grids));
         }
     }
 
@@ -128,6 +148,9 @@ class ForecastManager
     {
         $forecasts = [];
         foreach ($this->entityManager->getRepository(Forecast::class)->findAll() as $forecast) {
+            if (!isset(self::RULES[$forecast->getGame()])) {
+                continue;
+            }
             $rules = self::RULES[$forecast->getGame()];
             $game = Game::from($forecast->getGame());
             $days = isset($rules['special']) ? [] : $this->drawRepository->findLastDays($game, self::RECENT_DAYS);
@@ -147,6 +170,25 @@ class ForecastManager
         uasort($forecasts, static fn (array $a, array $b) => ($a['date'] === null) <=> ($b['date'] === null) ?: $a['date'] <=> $b['date'] ?: $a['label'] <=> $b['label']);
 
         return $forecasts;
+    }
+
+    /**
+     * @return array<string, mixed>|null the classic loto forecast from the whole world, for the next French Loto
+     */
+    public function general(\DateTimeImmutable $today): ?array
+    {
+        $forecast = $this->entityManager->find(Forecast::class, self::GENERAL);
+        if (!$forecast) {
+            return null;
+        }
+        $days = $this->drawRepository->findLastDays(Game::Loto, self::RECENT_DAYS);
+
+        return $forecast->getResult() + [
+            'date' => $days ? $this->nextDate($days, $today, false) : null,
+            'history' => $this->entityManager->getRepository(ForecastSnapshot::class)->findBy(
+                ['game' => self::GENERAL], ['period' => 'DESC', 'slot' => 'DESC'], 6
+            ),
+        ];
     }
 
     /**

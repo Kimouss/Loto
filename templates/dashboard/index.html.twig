@@ -5,6 +5,10 @@
 {% block body %}
     {{ include('partials/_game_filter.html.twig', {route: 'app_dashboard'}) }}
 
+    {% if general %}
+        {{ include('dashboard/_general.html.twig', {general: general}, with_context = false) }}
+    {% endif %}
+
     {% if forecasts %}
         {{ include('dashboard/_forecasts.html.twig', {forecasts: forecasts, selected: game ?? 'loto'}, with_context = false) }}
     {% endif %}

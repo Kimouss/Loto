@@ -97,6 +97,7 @@ class DrawControllerTest extends WebTestCase
     public function testDashboardEstimatesTheNextFrenchDraws(): void
     {
         $this->createDraw('draw-loto', 'loto');
+        $this->repository->save((new Draw())->setGame('loto')->setDate(new \DateTime('2026-09-16'))->setBalls([1, 2, 3, 4, 49])->setLuckyBall(7), true);
         static::getContainer()->get(ForecastManager::class)->computeAll();
 
         $this->client->request('GET', '/');
@@ -112,12 +113,29 @@ class DrawControllerTest extends WebTestCase
         $csv = $this->client->getResponse()->getContent();
         $this->client->request('GET', '/grilles.csv');
         self::assertResponseIsSuccessful();
-        self::assertSame($csv, $this->client->getResponse()->getContent());
+        self::assertStringContainsString(substr($csv, strpos($csv, "\r\n") + 2), $this->client->getResponse()->getContent());
+        self::assertSame(10, substr_count($this->client->getResponse()->getContent(), "\r\ngeneral;"));
         $this->client->request('GET', '/grilles/inconnu.csv');
         self::assertResponseStatusCodeSame(404);
 
         $this->client->request('GET', '/?country=belgique');
         self::assertSelectorNotExists('#forecast');
+    }
+
+    public function testGeneralTabForecastsAClassicLotoFromTheWholeWorld(): void
+    {
+        $this->createDraw('draw-loto', 'loto');
+        $this->repository->save((new Draw())->setGame('loto')->setDate(new \DateTime('2026-09-16'))->setBalls([1, 2, 3, 4, 49])->setLuckyBall(7), true);
+        static::getContainer()->get(ForecastManager::class)->computeAll();
+
+        $this->client->request('GET', '/');
+        self::assertSelectorCount(10, '#general-grids li');
+        self::assertSelectorCount(10, '#general-grids .bonus');
+        self::assertSelectorCount(49, '#general-probabilities tbody tr');
+        self::assertSelectorTextContains('#general', '19 068 840');
+
+        $this->client->request('GET', '/?country=france');
+        self::assertSelectorNotExists('#general');
     }
 
     public function testGeneralStatisticsAreLimitedToTheNumbersOfAFrenchGame(): void

@@ -36,6 +36,7 @@ class DashboardController extends AbstractController
             'average' => $drawManager->getAverageAll($country, $game, $country ? PHP_INT_MAX : $references[$reference]['range']),
             'reference' => $reference,
             'references' => $references,
+            'general' => $country ? null : $forecastManager->general(new \DateTimeImmutable('today')),
             'forecasts' => in_array($country, [null, Country::France], true) ? $forecastManager->forecasts(new \DateTimeImmutable('today')) : [],
         ]);
     }
